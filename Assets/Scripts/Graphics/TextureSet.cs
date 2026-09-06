@@ -23,6 +23,10 @@ namespace Doom.Graphics
 
         public IEnumerable<string> Names => defs.Keys;
 
+        /// TEXTURE1 entry 0 — what R_TextureNumForName resolves the "-" marker to
+        /// (AASTINKY in Freedoom, AASHITTY in Doom). Null without a TEXTURE1 lump.
+        public string NoTextureName { get; private set; }
+
         private TextureSet(Dictionary<string, TexDef> defs, PatchNames pnames, WadFile wad)
         {
             this.defs = defs;
@@ -36,14 +40,30 @@ namespace Doom.Graphics
             var defs = new Dictionary<string, TexDef>();
 
             // TEXTURE2 (if any) is read first so TEXTURE1 entries override duplicates.
+            string first = null;
             foreach (var lumpName in new[] { "TEXTURE2", "TEXTURE1" })
             {
                 int idx = wad.FindLump(lumpName);
                 if (idx < 0) continue;
-                ParseTextureLump(wad.ReadLump(lumpName), defs);
+                byte[] lump = wad.ReadLump(lumpName);
+                ParseTextureLump(lump, defs);
+                if (lumpName == "TEXTURE1") first = FirstTextureName(lump);
             }
 
-            return new TextureSet(defs, pnames, wad);
+            var set = new TextureSet(defs, pnames, wad);
+            set.NoTextureName = first;
+            return set;
+        }
+
+        static string FirstTextureName(byte[] lump)
+        {
+            using var ms = new MemoryStream(lump);
+            using var r = new BinaryReader(ms);
+            int numTextures = r.ReadInt32();
+            if (numTextures <= 0) return null;
+            int offset = r.ReadInt32();
+            ms.Position = offset;
+            return ReadName8(r).ToUpperInvariant();
         }
 
         private static void ParseTextureLump(byte[] lump, Dictionary<string, TexDef> defs)

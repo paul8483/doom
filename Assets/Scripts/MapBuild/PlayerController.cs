@@ -128,10 +128,21 @@ namespace Doom.MapBuild
             if (activator != null) activator.DumpLocation();
         }
 
+        float reactionSeconds;
+
+        /// mobj_t::reactiontime for the player: P_PlayerThink skips P_MovePlayer
+        /// (walking AND turning) while it counts down. Gravity still applies.
+        public void SetReactionTics(int tics) =>
+            reactionSeconds = Mathf.Max(reactionSeconds, tics / 35f);
+
+        public bool IsReacting => reactionSeconds > 0f;
+
         void Update()
         {
-            ApplyLook();
-            ApplyMovement();
+            bool frozen = reactionSeconds > 0f;
+            if (frozen) reactionSeconds -= Time.deltaTime;
+            if (!frozen) ApplyLook();
+            ApplyMovement(frozen);
         }
 
         void ApplyLook()
@@ -144,9 +155,9 @@ namespace Doom.MapBuild
             cameraPivot.localRotation = Quaternion.Euler(pitch, 0f, 0f);
         }
 
-        void ApplyMovement()
+        void ApplyMovement(bool frozen = false)
         {
-            Vector2 move = moveAction.ReadValue<Vector2>();
+            Vector2 move = frozen ? Vector2.zero : moveAction.ReadValue<Vector2>();
             bool sprint = sprintAction.IsPressed();
             float speed = sprint ? runSpeed : walkSpeed;
 

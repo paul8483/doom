@@ -69,6 +69,6 @@ namespace Doom.Specials
             Category == SpecialCategory.Plat || Category == SpecialCategory.Stair ||
             Category == SpecialCategory.Crusher ||
             Category == SpecialCategory.Exit || Category == SpecialCategory.Teleport ||
-            Category == SpecialCategory.Light;
+            Category == SpecialCategory.Light || Category == SpecialCategory.Donut;
     }
 }

@@ -111,31 +111,84 @@ namespace Doom.Specials
             return any ? best : cur;
         }
 
-        /// DOOM stair builder: from `startSector`, repeatedly step to an adjacent
-        /// sector sharing a two-sided line and having the same floor flat, raising
-        /// each floor `stepUnits` above the previous. Returns sectors in order with
-        /// their target floor heights.
+        /// EV_BuildStairs: from `startSector`, walk the sector's lines in map
+        /// order and take the first two-sided one whose FRONT is the current
+        /// sector and whose back sector shares the floor flat; every matching
+        /// back sector counts a step of height even when it is already moving
+        /// (`tsec->specialdata` → `continue` AFTER `height += stairsize`), it
+        /// just gets no new thinker and the scan goes on from the same sector.
+        /// Returns the sectors to start, in order, with their target floors;
+        /// <paramref name="isActive"/> reports sectors that already have a
+        /// mover. The neighbour walk used to be side-agnostic and stopped at
+        /// the first same-flat neighbour regardless of which side it was on.
         public static List<(int sector, int targetFloor)> BuildStairChain(
-            MapData map, ISectorHeights h, int startSector, int stepUnits)
+            MapData map, ISectorHeights h, int startSector, int stepUnits,
+            System.Func<int, bool> isActive = null)
         {
             var result = new List<(int, int)>();
-            var visited = new HashSet<int>();
-            int current = startSector;
-            int height = h.FloorHeight(startSector);
-            string flat = map.Sectors[startSector].FloorFlat;
-            while (current >= 0 && visited.Add(current))
+            if (startSector < 0 || startSector >= map.Sectors.Length) return result;
+
+            var started = new HashSet<int> { startSector };
+            int sec = startSector;
+            string flat = map.Sectors[sec].FloorFlat;
+            int height = h.FloorHeight(sec) + stepUnits;
+            result.Add((sec, height));
+
+            bool ok;
+            do
             {
-                height += stepUnits;
-                result.Add((current, height));
-                int next = -1;
-                foreach (var n in Neighbors.OfSector(map, current))
+                ok = false;
+                for (int i = 0; i < map.LineDefs.Length; i++)
                 {
-                    if (visited.Contains(n)) continue;
-                    if (map.Sectors[n].FloorFlat == flat) { next = n; break; }
+                    var ld = map.LineDefs[i];
+                    if ((ld.Flags & LineFlagTwoSided) == 0 || ld.BackSideIdx < 0) continue;
+                    if (SectorOfSide(map, ld.FrontSideIdx) != sec) continue;
+                    int back = SectorOfSide(map, ld.BackSideIdx);
+                    if (back < 0 || back == sec) continue;
+                    if (map.Sectors[back].FloorFlat != flat) continue;
+
+                    height += stepUnits;
+                    if (started.Contains(back) || (isActive != null && isActive(back))) continue;
+
+                    sec = back;
+                    started.Add(sec);
+                    result.Add((sec, height));
+                    ok = true;
+                    break;
                 }
-                current = next;
-            }
+            } while (ok);
             return result;
         }
+
+        /// EV_DoFloor raiseToTexture (30/96): the floor rises by the height of
+        /// the SHORTEST lower texture on the sector's two-sided lines, both
+        /// sides. <paramref name="lowerTextureHeight"/> maps a sidedef's lower
+        /// texture name to its height — including "-": R_TextureNumForName
+        /// returns texture 0 for the no-texture marker, so vanilla counts the
+        /// height of texture 0 (AASTINKY / AASHITTY) for a missing lower.
+        /// Returns 0 when the sector has no two-sided line (MAXINT in vanilla,
+        /// i.e. an absurd rise; nothing on the maps relies on it).
+        public static int ShortestLowerTexture(
+            MapData map, int sector, System.Func<string, int> lowerTextureHeight)
+        {
+            int min = int.MaxValue;
+            for (int i = 0; i < map.LineDefs.Length; i++)
+            {
+                var ld = map.LineDefs[i];
+                if ((ld.Flags & LineFlagTwoSided) == 0 || ld.BackSideIdx < 0) continue;
+                if (SectorOfSide(map, ld.FrontSideIdx) != sector && SectorOfSide(map, ld.BackSideIdx) != sector)
+                    continue;
+                int h0 = lowerTextureHeight(map.SideDefs[ld.FrontSideIdx].LowerTexture);
+                int h1 = lowerTextureHeight(map.SideDefs[ld.BackSideIdx].LowerTexture);
+                if (h0 < min) min = h0;
+                if (h1 < min) min = h1;
+            }
+            return min == int.MaxValue ? 0 : min;
+        }
+
+        const int LineFlagTwoSided = 0x0004; // ML_TWOSIDED
+
+        static int SectorOfSide(MapData map, int sideIdx) =>
+            sideIdx >= 0 && sideIdx < map.SideDefs.Length ? map.SideDefs[sideIdx].SectorIdx : -1;
     }
 }

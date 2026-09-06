@@ -157,7 +157,14 @@ namespace Doom.MapBuild
 
         void AdvanceOneTic()
         {
-            if (!scheduler.IsRunning) return;
+            if (!scheduler.IsRunning)
+            {
+                // A_WeaponReady: a pending weapon on an idle gun switches at once.
+                // Only a restored save leaves one queued while idle (live slot
+                // input selects directly); it used to wait for the next shot.
+                if (Loadout.HasPending) Loadout.TrySelect(Loadout.Pending);
+                return;
+            }
             scheduler.Advance(out bool justCommitted, out bool justFinished);
             if (justCommitted)
                 CommitAction(scheduler.Active);
@@ -227,11 +234,11 @@ namespace Doom.MapBuild
                 {
                     enemy.TakeDamage(shot.Damage, DamageSource.Player());
                     if (!enemy.NoBlood)
-                        HitEffect.SpawnBlood(cache, worldScale, hit.point);
+                        HitEffect.SpawnBlood(cache, worldScale, hit.point, shot.Damage);
                 }
                 else if (enemy == null)
                 {
-                    HitEffect.SpawnPuff(cache, worldScale, hit.point, hit.normal);
+                    HitEffect.SpawnPuff(cache, worldScale, hit.point, hit.normal, melee: def.Melee);
                 }
             }
         }

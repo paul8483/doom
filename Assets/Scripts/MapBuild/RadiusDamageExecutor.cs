@@ -8,6 +8,8 @@ namespace Doom.MapBuild
     public static class RadiusDamageExecutor
     {
         const float PlayerRadiusDoom = 16f;
+        /// Taller than any DOOM map (heights are 16-bit).
+        const float VerticalHalfExtentDoom = 32768f;
 
         public static void ApplyBarrelBlast(
             Vector3 center, float worldScale, Transform self, DamageSource source)
@@ -19,8 +21,13 @@ namespace Doom.MapBuild
             int maxDamage, float radiusDoom)
         {
             float radius = radiusDoom * worldScale;
-            var cols = Physics.OverlapSphere(
-                center, radius, ~0, QueryTriggerInteraction.Ignore);
+            // PIT_RadiusAttack ignores Z entirely: the blast is a square column
+            // (Chebyshev radius) of unbounded height, cut only by P_CheckSight.
+            // A sphere missed targets on a ledge above the blast and diagonal
+            // targets past the Euclidean radius but inside the Chebyshev one.
+            var cols = Physics.OverlapBox(
+                center, new Vector3(radius, VerticalHalfExtentDoom * worldScale, radius),
+                Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
             var hitEnemies = new HashSet<EnemyHealth>();
             var hitPlayers = new HashSet<PlayerHealth>();
             foreach (var c in cols)

@@ -530,13 +530,13 @@ namespace Doom.MapBuild
                 if (ph != null)
                 {
                     ph.TakeDamage(damage);
-                    HitEffect.SpawnBlood(cache, worldScale, hit.point);
+                    HitEffect.SpawnBlood(cache, worldScale, hit.point, damage);
                 }
                 else if (eh != null && eh != health && !eh.IsDead)
                 {
                     eh.TakeDamage(damage, DamageSource.Monster(health));
                     if (!eh.NoBlood)
-                        HitEffect.SpawnBlood(cache, worldScale, hit.point);
+                        HitEffect.SpawnBlood(cache, worldScale, hit.point, damage);
                 }
                 else if (eh == null)
                     HitEffect.SpawnPuff(cache, worldScale, hit.point, hit.normal);

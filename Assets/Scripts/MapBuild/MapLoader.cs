@@ -431,6 +431,7 @@ namespace Doom.MapBuild
                 ("BFS1", new[] { 0, 1 }), ("BFE1", new[] { 0, 1, 2, 3, 4, 5 }),
                 ("BFE2", new[] { 0, 1, 2, 3 }),
                 ("PUFF", new[] { 0, 1, 2, 3 }), ("BLUD", new[] { 0, 1, 2 }),
+                ("TFOG", new[] { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 }),
             })
                 foreach (int f in frames) spriteCache.WarmNative(spr, f, 0);
 

@@ -1,4 +1,5 @@
 using UnityEngine;
+using Doom.Game;
 using Doom.Map;
 using Doom.Specials;
 
@@ -17,9 +18,11 @@ namespace Doom.MapBuild
             float worldScale,
             CharacterController playerCc = null,
             PlayerController playerLook = null,
-            SoundSystem sound = null)
+            SoundSystem sound = null,
+            SpriteCache sprites = null)
         {
             if (map == null || body == null) return false;
+            Vector3 oldPos = body.position;
 
             float destX = landing.X * worldScale;
             float destZ = landing.Y * worldScale;
@@ -33,6 +36,10 @@ namespace Doom.MapBuild
                 TelefragAt(destX, feetY, destZ, OccupancyRadiusDoom * worldScale, body);
             else if (IsOccupied(destX, feetY, destZ, OccupancyRadiusDoom * worldScale, body))
                 return false;
+
+            // EV_Teleport: fog + sfx_telept where the thing stood…
+            HitEffect.SpawnTeleportFog(sprites, worldScale, oldPos);
+            sound?.PlayAt("DSTELEPT", oldPos);
 
             Vector3 dest = new Vector3(destX, feetY, destZ);
             if (playerCc != null)
@@ -52,7 +59,14 @@ namespace Doom.MapBuild
             var bb = body.GetComponent<SpriteBillboard>();
             bb?.SetDoomAngle(landing.Angle);
 
-            sound?.PlayAt("DSTELEPT", dest);
+            // …and again 20 units ahead of the landing along its angle.
+            float rad = landing.Angle * Mathf.Deg2Rad;
+            Vector3 fogPos = dest + new Vector3(Mathf.Cos(rad), 0f, Mathf.Sin(rad))
+                                    * (HitEffectRules.TeleportFogOffsetDoom * worldScale);
+            HitEffect.SpawnTeleportFog(sprites, worldScale, fogPos);
+            sound?.PlayAt("DSTELEPT", fogPos);
+            // `if (thing->player) thing->reactiontime = 18`.
+            playerLook?.SetReactionTics(HitEffectRules.PlayerTeleportReactionTics);
             return true;
         }
 

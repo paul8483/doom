@@ -256,6 +256,7 @@ namespace Doom.MapBuild
 
         void Update()
         {
+            if (heights == null) return; // added but never begun (destroyed the same frame)
             if (phase == Phase.Done) { Destroy(this); return; }
             if (phase == Phase.Stopped) return;
             if (phase == Phase.Waiting)

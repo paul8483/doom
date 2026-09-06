@@ -831,7 +831,7 @@ namespace Doom.MapBuild
                     ? GetComponent<CharacterController>()
                     : null;
                 var look = actor == TeleportActorKind.Player ? playerLook : null;
-                if (!TeleportExecutor.TryTeleport(map, landing, body, worldScale, cc, look, sound))
+                if (!TeleportExecutor.TryTeleport(map, landing, body, worldScale, cc, look, sound, SpriteCacheForFx()))
                     return;
 
                 if (!sp.Repeatable) onceFired[lineIndex] = true;
@@ -953,6 +953,33 @@ namespace Doom.MapBuild
             }
             if (n == 0) return Vector3.zero;
             return new Vector3(sx / n * worldScale, 0f, sy / n * worldScale);
+        }
+
+        SpriteCache fxSprites;
+
+        /// The map's sprite cache for spawned effects (teleport fog). MapLoader
+        /// builds the sprite cache after the player, so it is resolved lazily.
+        SpriteCache SpriteCacheForFx()
+        {
+            if (fxSprites == null)
+                fxSprites = UnityEngine.Object.FindAnyObjectByType<MapLoader>()?.Sprites;
+            return fxSprites;
+        }
+
+        /// EV_DoFloor raiseToTexture: own floor + shortest lower texture around.
+        int RaiseToTextureTarget(int sector)
+        {
+            var sizes = geometry?.TextureSizes;
+            int noTexture = 0;
+            if (sizes is Doom.Graphics.TextureSet set && set.NoTextureName != null
+                && sizes.TryGetSize(set.NoTextureName, out _, out int h0))
+                noTexture = h0;
+            int rise = SectorActions.ShortestLowerTexture(map, sector, name =>
+            {
+                if (string.IsNullOrEmpty(name) || name == "-") return noTexture;
+                return sizes != null && sizes.TryGetSize(name, out _, out int h) ? h : noTexture;
+            });
+            return heights.FloorHeight(sector) + rise;
         }
 
         /// Live sector record (flat / special after "…and change" specials).
@@ -1091,9 +1118,40 @@ namespace Doom.MapBuild
                             targetH, speed, cycle: false, waitSeconds: 0f, onDone: () => moving[sector] = false,
                             sound, MoverSoundProfile.FloorOrLift, SectorSoundOrigin(sector));
             }
+            else if (sp.Category == SpecialCategory.Donut)
+            {
+                // EV_DoDonut: the hole lowers and the ring rises to the outer
+                // floor at FLOORSPEED/2; the ring takes the outer flat (special
+                // 0) when it arrives (donutRaise). Skipped when either sector
+                // already has a thinker.
+                if (!DonutRules.TryPlan(map, heights, sector, out var plan)
+                    || moving[plan.Hole] || moving[plan.Ring])
+                {
+                    Destroy(mover);
+                    return;
+                }
+                float donutSpeed = SectorMover.SpeedUnitsPerSec(MoveSpeed.Half);
+                var ringChange = new FloorChange(FloorChangeTiming.AtEnd, plan.RingFlat, 0);
+                int ring = plan.Ring, hole = plan.Hole;
+                var ringMover = mover;
+                ringMover.Begin(heights, geometry, ring, SectorMover.Surface.Floor,
+                                plan.TargetFloor, donutSpeed, cycle: false, waitSeconds: 0f,
+                                onDone: () => { ApplyFloorChange(ring, ringChange); moving[ring] = false; },
+                                sound, MoverSoundProfile.FloorOrLift, SectorSoundOrigin(ring));
+                moving[ring] = true;
+                var holeMover = gameObject.AddComponent<SectorMover>();
+                holeMover.Begin(heights, geometry, hole, SectorMover.Surface.Floor,
+                                plan.TargetFloor, donutSpeed, cycle: false, waitSeconds: 0f,
+                                onDone: () => moving[hole] = false,
+                                sound, MoverSoundProfile.FloorOrLift, SectorSoundOrigin(hole));
+                moving[hole] = true;
+                return;
+            }
             else if (sp.Category == SpecialCategory.Floor)
             {
-                int targetH = SectorActions.ComputeTargetHeight(map, heights, sector, sp.Target);
+                int targetH = sp.Type == 30 || sp.Type == 96
+                    ? RaiseToTextureTarget(sector)
+                    : SectorActions.ComputeTargetHeight(map, heights, sector, sp.Target);
                 // raiseFloor24AndChange swaps at activation; lowerAndChange
                 // resolves the neighbour now and swaps when T_MoveFloor ends.
                 var change = FloorChangeRules.Resolve(map, heights, lineIndex, sector, targetH);
@@ -1107,9 +1165,17 @@ namespace Doom.MapBuild
             }
             else if (sp.Category == SpecialCategory.Stair)
             {
+                // The chain starts its own movers; the one created above would
+                // otherwise sit un-begun and throw from Update every frame.
+                Destroy(mover);
                 // build8 (7/8) climbs 8 units per step, turbo16 (100/127) 16.
                 int stepUnits = sp.Type == 100 || sp.Type == 127 ? 16 : 8;
-                var chain = SectorActions.BuildStairChain(map, heights, sector, stepUnits);
+                // EV_BuildStairs skips a tagged sector that already has a thinker
+                // outright; further up the chain a moving step still counts its
+                // height (the builder gets the predicate for that).
+                if (moving[sector]) return;
+                var chain = SectorActions.BuildStairChain(
+                    map, heights, sector, stepUnits, isActive: s => moving[s]);
                 foreach (var (sec, tgt) in chain)
                 {
                     if (sec < 0 || sec >= map.Sectors.Length || moving[sec]) continue;

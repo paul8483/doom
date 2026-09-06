@@ -1,4 +1,5 @@
 using UnityEngine;
+using Doom.Game;
 using Doom.MapBuild.Rendering;
 
 namespace Doom.MapBuild
@@ -13,12 +14,18 @@ namespace Doom.MapBuild
         int idx;
         float left;
 
-        public static void SpawnPuff(SpriteCache cache, float worldScale, Vector3 pos, Vector3 normal)
+        public static void SpawnPuff(SpriteCache cache, float worldScale, Vector3 pos, Vector3 normal) =>
+            SpawnPuff(cache, worldScale, pos, normal, melee: false);
+
+        /// <paramref name="melee"/>: P_SpawnPuff at MELEERANGE starts on PUFF C (S_PUFF3).
+        public static void SpawnPuff(SpriteCache cache, float worldScale, Vector3 pos, Vector3 normal, bool melee)
         {
             // Nudge slightly off the surface toward the shooter so it doesn't sink into the wall.
             Vector3 fxPos = pos + normal * 0.05f;
-            Spawn(cache, worldScale, fxPos, "PUFF",
-                  new[] { 0, 1, 2, 3 }, new[] { 4, 4, 4, 4 });
+            int[] frames = HitEffectRules.PuffFrames(melee);
+            var tics = new int[frames.Length];
+            for (int i = 0; i < tics.Length; i++) tics[i] = 4;
+            Spawn(cache, worldScale, fxPos, "PUFF", frames, tics);
 
             var profile = GraphicsModeController.Instance != null
                 ? GraphicsModeController.Instance.ActiveProfile
@@ -42,10 +49,21 @@ namespace Doom.MapBuild
             SpawnBlood(cache, worldScale, pos, normal: null);
         }
 
-        public static void SpawnBlood(SpriteCache cache, float worldScale, Vector3 pos, Vector3? normal)
+        /// <paramref name="damage"/>: P_SpawnBlood starts on B for 9–12 and on A below 9.
+        public static void SpawnBlood(SpriteCache cache, float worldScale, Vector3 pos, int damage)
         {
-            Spawn(cache, worldScale, pos, "BLUD",
-                  new[] { 2, 1, 0 }, new[] { 8, 8, 8 });
+            SpawnBlood(cache, worldScale, pos, normal: null, damage: damage);
+        }
+
+        public static void SpawnBlood(SpriteCache cache, float worldScale, Vector3 pos, Vector3? normal) =>
+            SpawnBlood(cache, worldScale, pos, normal, damage: 13);
+
+        public static void SpawnBlood(SpriteCache cache, float worldScale, Vector3 pos, Vector3? normal, int damage)
+        {
+            int[] frames = HitEffectRules.BloodFrames(damage);
+            var tics = new int[frames.Length];
+            for (int i = 0; i < tics.Length; i++) tics[i] = 8;
+            Spawn(cache, worldScale, pos, "BLUD", frames, tics);
 
             var profile = GraphicsModeController.Instance != null
                 ? GraphicsModeController.Instance.ActiveProfile
@@ -62,6 +80,17 @@ namespace Doom.MapBuild
                 }
                 DecalEffectPool.Instance?.Spawn(EffectKind.Blood, pos, normal.Value, tex, worldScale);
             }
+        }
+
+        /// EV_Teleport's MT_TFOG: TFOG A B A B C … J at 6 tics, at the spot the
+        /// thing left and 20 units ahead of the landing.
+        public static void SpawnTeleportFog(SpriteCache cache, float worldScale, Vector3 pos)
+        {
+            if (cache == null) return;
+            int[] frames = HitEffectRules.TeleportFogFrames;
+            var tics = new int[frames.Length];
+            for (int i = 0; i < tics.Length; i++) tics[i] = HitEffectRules.TeleportFogTics;
+            Spawn(cache, worldScale, pos, "TFOG", frames, tics);
         }
 
         static void Spawn(SpriteCache cache, float worldScale, Vector3 pos,

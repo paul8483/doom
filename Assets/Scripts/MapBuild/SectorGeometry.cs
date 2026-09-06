@@ -30,6 +30,8 @@ namespace Doom.MapBuild
         public void BindLights(RuntimeSectorLights sectorLights) => lights = sectorLights;
 
         public float WorldScale => worldScale;
+        /// Wall texture sizes (the TextureSet used for UV sizing).
+        public ITextureSizeSource TextureSizes => sizes;
 
         public SectorGeometry(MapData map, SectorPolygon[] polys, RuntimeSectorHeights heights,
                               float worldScale, TextureCache textures, ITextureSizeSource sizes,
