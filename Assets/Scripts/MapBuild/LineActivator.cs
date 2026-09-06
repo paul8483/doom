@@ -233,6 +233,10 @@ namespace Doom.MapBuild
         public void ActivateLineForTest(int lineIndex) =>
             Activate(lineIndex, TriggerKind.Push, alsoSwitch: true, TeleportActorKind.Player);
 
+        /// Test hook: cross a Walk linedef as the player (no geometric cross required).
+        public void ActivateWalkLineForTest(int lineIndex) =>
+            Activate(lineIndex, TriggerKind.Walk, alsoSwitch: false, TeleportActorKind.Player);
+
         /// Test hook: fire a Walk teleport linedef as the player (no geometric cross required).
         public bool ActivateTeleportForTest(int lineIndex)
         {
@@ -997,6 +1001,37 @@ namespace Doom.MapBuild
                 return;
             }
 
+            // EV_StopPlat (54/89): every active perpetual plat with the tag
+            // goes into stasis; EV_DoPlat perpetualRaise (53/87) first wakes
+            // plats in stasis (P_ActivateInStasis) and skips sectors that
+            // already have a thinker (P_SectorActive).
+            if (PerpetualPlatRules.IsStop(sp.Type))
+            {
+                FindPerpetual(sector)?.EnterStasis();
+                return;
+            }
+            if (PerpetualPlatRules.IsPerpetual(sp.Type))
+            {
+                var dormant = FindPerpetual(sector);
+                if (dormant != null)
+                {
+                    dormant.LeaveStasis();
+                    return;
+                }
+                if (moving[sector]) return;
+                PerpetualPlatRules.Bounds(map, heights, sector, out int low, out int high);
+                var plat = gameObject.AddComponent<SectorMover>();
+                // plat->status = P_Random()&1: up or down at random.
+                bool startUp = UnityEngine.Random.Range(0, 2) == 1;
+                plat.BeginPerpetual(
+                    heights, geometry, sector, low, high,
+                    SectorMover.SpeedUnitsPerSec(sp.Speed), LiftWaitSeconds, startUp,
+                    onDone: () => moving[sector] = false,
+                    sound, MoverSoundProfile.Lift, SectorSoundOrigin(sector));
+                moving[sector] = true;
+                return;
+            }
+
             bool isDoor = sp.Category == SpecialCategory.Door ||
                           sp.Category == SpecialCategory.LockedDoor;
             if (moving[sector])
@@ -1109,6 +1144,24 @@ namespace Doom.MapBuild
                     return mover;
             return null;
         }
+
+        SectorMover FindPerpetual(int sector)
+        {
+            foreach (var mover in GetComponents<SectorMover>())
+                if (mover != null && mover.IsPerpetual && mover.SectorIndex == sector)
+                    return mover;
+            return null;
+        }
+
+        /// Test hook: run a linedef type's sector action on one sector without
+        /// a linedef carrying it (perpetual-plat stasis on maps with no stop line).
+        public void StartMoverForTest(int sector, int specialType)
+        {
+            if (LineSpecialTable.TryGet(specialType, out var sp)) StartMover(sector, sp);
+        }
+
+        /// Test hook: the perpetual plat thinker on a sector, if any.
+        public SectorMover FindPerpetualForTest(int sector) => FindPerpetual(sector);
 
         SectorMover FindCrusher(int sector)
         {

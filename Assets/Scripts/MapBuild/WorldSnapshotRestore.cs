@@ -146,7 +146,8 @@ namespace Doom.MapBuild
                     onDone: () => lines?.SetSectorMoving(sectorIndex, false),
                     worldScale: worldScale,
                     sound: sound, sfx: profile, soundOrigin: soundOrigin,
-                    fullWaitSeconds: fullWait, silentCrusher: silentCrusher);
+                    fullWaitSeconds: fullWait, silentCrusher: silentCrusher,
+                    stasisDirection: s.MoverDirection);
                 lines?.SetSectorMoving(sectorIndex, true);
             }
         }

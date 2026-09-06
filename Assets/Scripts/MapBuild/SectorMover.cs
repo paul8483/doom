@@ -32,6 +32,8 @@ namespace Doom.MapBuild
         bool crusherSlows;
         bool silentCrusher;
         CrusherDamageSystem crusherDamage;
+        /// Perpetual plat in stasis (EV_StopPlat): the phase to resume from.
+        Phase stasisPhase;
 
         // DOOM speeds (units/tic × 35 tics/sec). Normal door ≈ 2 u/tic, fast ≈ 8.
         public static float SpeedUnitsPerSec(MoveSpeed s) => s switch
@@ -85,7 +87,7 @@ namespace Doom.MapBuild
             System.Action onDone = null, float worldScale = 1f / 32f,
             SoundSystem sound = null, MoverSoundProfile sfx = default,
             Vector3 soundOrigin = default, float fullWaitSeconds = 0f,
-            bool silentCrusher = false)
+            bool silentCrusher = false, int stasisDirection = 0)
         {
             this.heights = heights; this.geometry = geometry; this.sector = sector;
             this.surface = surface; this.speedUnitsPerSec = speedUnitsPerSec;
@@ -113,6 +115,13 @@ namespace Doom.MapBuild
                     : Phase.MovingToTarget;
                 if (phase != Phase.Stopped && !string.IsNullOrEmpty(sfx.LoopLump))
                     sound?.PlayLoop(sfx.LoopLump, loopKey, soundOrigin);
+                if (phase == Phase.Stopped && behavior == MoverBehavior.Perpetual)
+                {
+                    // Stasis: the saved direction says where the plat resumes.
+                    stasisPhase = stasisDirection > 0 ? Phase.Returning
+                        : stasisDirection < 0 ? Phase.MovingToTarget : Phase.Waiting;
+                    waitTimer = Mathf.Max(0f, waitTics / 35f);
+                }
             }
             this.silentCrusher = silentCrusher;
             if (behavior == MoverBehavior.Crusher)
@@ -138,6 +147,44 @@ namespace Doom.MapBuild
             silentCrusher = silent;
             crusherDamage = gameObject.AddComponent<CrusherDamageSystem>();
             crusherDamage.Begin(this, heights, geometry, sector, worldScale);
+        }
+
+        /// EV_DoPlat perpetualRaise: a floor that runs between
+        /// <paramref name="low"/> and <paramref name="high"/> forever with a
+        /// PLATWAIT dwell at each end. Modelled on the lift: target = low
+        /// (MovingToTarget = down), origin = high (Returning = up), so the
+        /// blocked-while-rising reversal and the pstart / pstop cues are the
+        /// lift's. <paramref name="startUp"/> is vanilla's `P_Random()&1`.
+        public void BeginPerpetual(
+            RuntimeSectorHeights heights, SectorGeometry geometry, int sector,
+            float low, float high, float speedUnitsPerSec, float waitSeconds, bool startUp,
+            System.Action onDone = null, SoundSystem sound = null,
+            MoverSoundProfile sfx = default, Vector3 soundOrigin = default)
+        {
+            Begin(heights, geometry, sector, Surface.Floor, low, speedUnitsPerSec,
+                cycle: true, waitSeconds, onDone, sound, sfx, soundOrigin);
+            behavior = MoverBehavior.Perpetual;
+            origin = high;
+            if (startUp) phase = Phase.Returning;
+        }
+
+        public bool IsPerpetual => behavior == MoverBehavior.Perpetual;
+        public bool IsInStasis => IsPerpetual && phase == Phase.Stopped;
+
+        /// EV_StopPlat: freeze in place, remembering the phase; no cue.
+        public void EnterStasis()
+        {
+            if (!IsPerpetual || phase == Phase.Done || phase == Phase.Stopped) return;
+            stasisPhase = phase;
+            phase = Phase.Stopped;
+            StopLoopOnly();
+        }
+
+        /// P_ActivateInStasis: resume exactly where EV_StopPlat froze it; no cue.
+        public void LeaveStasis()
+        {
+            if (!IsInStasis) return;
+            phase = stasisPhase;
         }
 
         public int SectorIndex => sector;
@@ -216,7 +263,11 @@ namespace Doom.MapBuild
                 waitTimer -= Time.deltaTime;
                 if (waitTimer <= 0f)
                 {
-                    phase = Phase.Returning;
+                    // T_PlatRaise after the wait: a perpetual plat at its low
+                    // end goes up, at its high end goes down; a lift always
+                    // returns up.
+                    phase = behavior == MoverBehavior.Perpetual && Current() > target + 0.5f
+                        ? Phase.MovingToTarget : Phase.Returning;
                     if (!string.IsNullOrEmpty(sfx.ReturnLump))
                         sound?.PlayAt(sfx.ReturnLump, soundOrigin);
                     else if (!string.IsNullOrEmpty(sfx.LoopLump))
@@ -270,10 +321,12 @@ namespace Doom.MapBuild
                 {
                     phase = Phase.MovingToTarget;
                 }
-                else if (phase == Phase.MovingToTarget && cycle)
+                else if ((phase == Phase.MovingToTarget && cycle)
+                         || (behavior == MoverBehavior.Perpetual && phase == Phase.Returning))
                 {
-                    // T_PlatRaise reaching the bottom: pstop, then wait. A door
-                    // profile carries no stop cue, so doors stay silent here.
+                    // T_PlatRaise reaching the bottom (or, for a perpetual plat,
+                    // either end): pstop, then wait. A door profile carries no
+                    // stop cue, so doors stay silent here.
                     StopLoopOnly();
                     if (!string.IsNullOrEmpty(sfx.StopLump))
                         sound?.PlayAt(sfx.StopLump, soundOrigin);
@@ -364,7 +417,12 @@ namespace Doom.MapBuild
                     break;
                 case Phase.Stopped:
                     moverPhase = MoverPhase.Stopped;
-                    direction = 0;
+                    // A perpetual plat in stasis remembers where to resume.
+                    direction = !IsPerpetual ? 0
+                        : stasisPhase == Phase.Returning ? 1
+                        : stasisPhase == Phase.MovingToTarget ? -1 : 0;
+                    if (IsPerpetual && stasisPhase == Phase.Waiting)
+                        waitTics = Mathf.Max(0, Mathf.RoundToInt(waitTimer * 35f));
                     break;
                 case Phase.Waiting:
                     moverPhase = MoverPhase.Waiting;

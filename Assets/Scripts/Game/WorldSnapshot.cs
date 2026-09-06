@@ -24,6 +24,10 @@ namespace Doom.Game
         OneShot = 0,
         Cycle = 1,
         Crusher = 2,
+        /// EV_DoPlat perpetualRaise (53/87): bobs between MoverOrigin (high)
+        /// and MoverTarget (low) forever; Stopped = EV_StopPlat stasis, with
+        /// MoverDirection remembering the phase to resume (+1 up, -1 down, 0 wait).
+        Perpetual = 3,
     }
 
     public sealed class SectorSnapshot : IEquatable<SectorSnapshot>

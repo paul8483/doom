@@ -26,6 +26,11 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 silent-crusher flag");
             Assert.That(decoded.Skill, Is.EqualTo(Skill.Easy), "v9 campaign skill");
             Assert.That(decoded.World.Sectors[0].FloorFlat, Is.EqualTo("FLOOR5_2"), "v10 floor flat");
+            Assert.That(decoded.World.Sectors[2].MoverBehavior, Is.EqualTo(MoverBehavior.Perpetual));
+            Assert.That(decoded.World.Sectors[2].MoverPhase, Is.EqualTo(MoverPhase.Stopped));
+            Assert.That(decoded.World.Sectors[2].MoverDirection, Is.EqualTo(-1), "stasis resumes downward");
+            Assert.That(decoded.World.Sectors[2].MoverTarget, Is.EqualTo(136f));
+            Assert.That(decoded.World.Sectors[2].MoverOrigin, Is.EqualTo(216f));
             Assert.That(decoded.World.Sectors[0].Special, Is.Zero, "v10 special");
             Assert.That(decoded.World.Sectors[1].FloorFlat, Is.Null, "sector without a flat stays null");
             Assert.That(decoded.World.Sectors[1].Special, Is.EqualTo(-1));
@@ -576,6 +581,9 @@ namespace Doom.Game.Tests
                     0, 0f, 0f, 0, floorFlat: "FLOOR5_2", special: 0),
                 new SectorSnapshot(2, 16f, 128f, 160, true, MoverPlane.Ceiling, MoverPhase.Waiting,
                     -1, 64f, 4f, 12, 0, MoverBehavior.Crusher, true, 128f, moverSilent: true),
+                // A perpetual plat (53) frozen by EV_StopPlat on its way down.
+                new SectorSnapshot(3, 180f, 320f, 160, true, MoverPlane.Floor, MoverPhase.Stopped,
+                    -1, 136f, 35f, 0, 0, MoverBehavior.Perpetual, true, 216f),
             };
             var lines = new[] { new LineSnapshot(0, true, true) };
             var things = new[]
