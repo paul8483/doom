@@ -83,6 +83,20 @@ namespace Doom.MapBuild
                 // Apply light before movers resume so Enhanced MPB / later ticks see it.
                 lights?.RestoreFromSnapshot(s.Index, s.LightLevel, s.LightCount);
 
+                // v10: a floor rewritten by an "…and change" special (flat and
+                // special) comes back; pre-v10 saves carry null and keep the WAD's.
+                if (s.FloorFlat != null)
+                {
+                    var cur = map.Sectors[s.Index];
+                    ushort special = s.Special >= 0 ? (ushort)s.Special : cur.Special;
+                    bool flatChanged = !string.Equals(cur.FloorFlat, s.FloorFlat, StringComparison.OrdinalIgnoreCase);
+                    if (flatChanged || cur.Special != special)
+                    {
+                        map.Sectors[s.Index] = cur.WithFloor(s.FloorFlat, special);
+                        if (flatChanged) geometry.SetFloorFlat(s.Index, s.FloorFlat);
+                    }
+                }
+
                 bool changed = !Mathf.Approximately(prevFloor, s.FloorHeight)
                                || !Mathf.Approximately(prevCeil, s.CeilingHeight);
                 if (changed || s.HasMover)

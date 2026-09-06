@@ -596,6 +596,36 @@ namespace Doom.Game
             WriteBool(w, s.MoverCycle);
             w.Write(s.MoverOrigin);
             WriteBool(w, s.MoverSilent);
+            // v10: live floor flat (8 ASCII bytes, zero padded) + special.
+            WriteName8(w, s.FloorFlat);
+            w.Write(s.Special);
+        }
+
+        const int NameBytes = 8;
+
+        static void WriteName8(BinaryWriter w, string name)
+        {
+            for (int i = 0; i < NameBytes; i++)
+            {
+                char c = name != null && i < name.Length ? name[i] : '\0';
+                if (c > 127) throw new SaveFormatException("Non-ASCII flat name in save.");
+                w.Write((byte)c);
+            }
+        }
+
+        static string ReadName8(BinaryReader r)
+        {
+            var chars = new char[NameBytes];
+            int len = 0;
+            for (int i = 0; i < NameBytes; i++)
+            {
+                byte b = r.ReadByte();
+                if (b == 0) { if (len == i) len = i; continue; }
+                if (len != i) throw new SaveFormatException("Embedded zero in flat name.");
+                chars[i] = (char)b;
+                len = i + 1;
+            }
+            return len == 0 ? null : new string(chars, 0, len);
         }
 
         static SectorSnapshot ReadSector(BinaryReader r, int version)
@@ -616,6 +646,8 @@ namespace Doom.Game
             bool cycle = version >= 6 && ReadBool(r);
             float origin = version >= 6 ? r.ReadSingle() : 0f;
             bool silent = version >= 8 && ReadBool(r);
+            string floorFlat = version >= 10 ? ReadName8(r) : null;
+            int special = version >= 10 ? r.ReadInt32() : -1;
             if (!Enum.IsDefined(typeof(MoverPlane), plane)
                 || !Enum.IsDefined(typeof(MoverPhase), phase)
                 || !Enum.IsDefined(typeof(MoverBehavior), behavior))
@@ -623,7 +655,7 @@ namespace Doom.Game
             return new SectorSnapshot(
                 index, floor, ceiling, light, hasMover,
                 (MoverPlane)plane, (MoverPhase)phase, dir, target, speed, wait, lightCount,
-                (MoverBehavior)behavior, cycle, origin, silent);
+                (MoverBehavior)behavior, cycle, origin, silent, floorFlat, special);
         }
 
         static void WriteLine(BinaryWriter w, LineSnapshot line)

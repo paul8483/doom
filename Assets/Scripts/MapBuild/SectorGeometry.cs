@@ -2,6 +2,7 @@ using UnityEngine;
 using Unity.Profiling;
 using Doom.Map;
 using Doom.Graphics;
+using Doom.MapBuild.Rendering;
 using Doom.Specials;
 
 namespace Doom.MapBuild
@@ -56,6 +57,29 @@ namespace Doom.MapBuild
         {
             RebuildIfChanged(s);
             foreach (var n in Neighbors.OfSector(map, s)) RebuildIfChanged(n);
+        }
+
+        /// Swap the floor's material after a "…and change" special rewrote
+        /// the sector's flat (the mesh / collider stay; only the material
+        /// changes). Every candidate flat is one the map already uses, so it
+        /// was warmed with the map and resolves after the WAD closed.
+        public void SetFloorFlat(int s, string flat)
+        {
+            if (s < 0 || s >= sectorRoots.Length || string.IsNullOrEmpty(flat)) return;
+            var root = sectorRoots[s];
+            if (root == null) return;
+            var floorChild = root.Find("Floor");
+            if (floorChild == null) return;
+            var mr = floorChild.GetComponent<MeshRenderer>();
+            if (mr == null || textures == null) return;
+
+            var mat = textures.GetMaterial(textures.FlatKey(flat), false);
+            if (mat != null) mr.sharedMaterial = mat;
+            AnimatedSurfaceSystem.Instance?.RetrackRenderer(mr);
+            if (lights == null)
+                lights = Object.FindFirstObjectByType<RuntimeSectorLights>();
+            if (lights != null)
+                lights.RefreshSectorVisual(s);
         }
 
         private void RebuildIfChanged(int s)

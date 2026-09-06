@@ -161,13 +161,15 @@ namespace Doom.MapBuild
                 return new SectorSnapshot(
                     index, floor, ceil, light,
                     hasMover: false, MoverPlane.Floor, MoverPhase.None,
-                    0, 0f, 0f, 0, lightCount);
+                    0, 0f, 0f, 0, lightCount,
+                    floorFlat: map.Sectors[index].FloorFlat, special: map.Sectors[index].Special);
             }
 
             return new SectorSnapshot(
                 index, floor, ceil, light,
                 hasMover: true, plane, phase, dir, target, speed, waitTics, lightCount,
-                behavior, cycle, origin, mover.IsSilentCrusher);
+                behavior, cycle, origin, mover.IsSilentCrusher,
+                floorFlat: map.Sectors[index].FloorFlat, special: map.Sectors[index].Special);
         }
 
         static LineSnapshot[] CaptureLines(LineActivator activator, int lineCount)

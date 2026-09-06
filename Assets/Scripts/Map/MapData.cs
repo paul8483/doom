@@ -75,6 +75,11 @@ namespace Doom.Map
             FloorFlat = floorFlat; CeilingFlat = ceilFlat;
             LightLevel = light; Special = special; Tag = tag;
         }
+
+        /// Copy with a new floor flat and special: the "…and change" floor
+        /// specials (p_plats.c / p_floor.c) rewrite both on the live sector.
+        public Sector WithFloor(string floorFlat, ushort special) =>
+            new Sector(FloorHeight, CeilingHeight, floorFlat, CeilingFlat, LightLevel, special, Tag);
     }
 
     public readonly struct Thing

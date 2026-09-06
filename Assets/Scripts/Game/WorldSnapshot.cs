@@ -50,6 +50,11 @@ namespace Doom.Game
         /// v8: a crusher started by a silent special (141) makes no motor
         /// noise; the flag survives a save so the restored thinker stays quiet.
         public bool MoverSilent { get; }
+        /// v10: the sector's live floor flat ("…and change" specials rewrite
+        /// it); null on pre-v10 saves, meaning "as built from the WAD".
+        public string FloorFlat { get; }
+        /// v10: the sector's live special; -1 on pre-v10 saves.
+        public int Special { get; }
 
         public SectorSnapshot(
             int index,
@@ -61,7 +66,9 @@ namespace Doom.Game
             MoverBehavior moverBehavior = MoverBehavior.OneShot,
             bool moverCycle = false,
             float moverOrigin = 0f,
-            bool moverSilent = false)
+            bool moverSilent = false,
+            string floorFlat = null,
+            int special = -1)
         {
             Index = index;
             FloorHeight = floorHeight;
@@ -79,6 +86,8 @@ namespace Doom.Game
             MoverCycle = moverCycle;
             MoverOrigin = moverOrigin;
             MoverSilent = moverSilent;
+            FloorFlat = string.IsNullOrEmpty(floorFlat) ? null : floorFlat;
+            Special = special < 0 ? -1 : special;
         }
 
         public bool Equals(SectorSnapshot other)
@@ -99,7 +108,9 @@ namespace Doom.Game
                    && MoverBehavior == other.MoverBehavior
                    && MoverCycle == other.MoverCycle
                    && MoverOrigin.Equals(other.MoverOrigin)
-                   && MoverSilent == other.MoverSilent;
+                   && MoverSilent == other.MoverSilent
+                   && string.Equals(FloorFlat, other.FloorFlat, StringComparison.Ordinal)
+                   && Special == other.Special;
         }
 
         public override bool Equals(object obj) => Equals(obj as SectorSnapshot);

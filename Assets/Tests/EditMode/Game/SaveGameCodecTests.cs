@@ -25,6 +25,10 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[1].MoverOrigin, Is.EqualTo(128f));
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 silent-crusher flag");
             Assert.That(decoded.Skill, Is.EqualTo(Skill.Easy), "v9 campaign skill");
+            Assert.That(decoded.World.Sectors[0].FloorFlat, Is.EqualTo("FLOOR5_2"), "v10 floor flat");
+            Assert.That(decoded.World.Sectors[0].Special, Is.Zero, "v10 special");
+            Assert.That(decoded.World.Sectors[1].FloorFlat, Is.Null, "sector without a flat stays null");
+            Assert.That(decoded.World.Sectors[1].Special, Is.EqualTo(-1));
             Assert.That(decoded.World.Projectiles[0].Owner, Is.EqualTo(SaveEntityId.MapThing(0)));
             Assert.That(decoded.World.Projectiles[0].Phase, Is.EqualTo(ProjectilePhase.Exploding));
             Assert.That(decoded.World.Projectiles[0].FrameIndex, Is.EqualTo(2));
@@ -190,7 +194,7 @@ namespace Doom.Game.Tests
             int sectorCountOffset = FindSectorCountOffset(current, payloadOffset);
             int sectorCount = BitConverter.ToInt32(current, sectorCountOffset);
             const int V5SectorBytes = 39;
-            const int V6SectorExtraBytes = 7; // v6 behavior/cycle/origin + v8 silent
+            const int V6SectorExtraBytes = 7 + V10SectorTailBytes; // v6 behavior/cycle/origin + v8 silent + v10 flat/special
             int firstSectorOffset = sectorCountOffset + sizeof(int);
 
             // Byte ranges of `current` that a v5 writer would not have emitted:
@@ -257,21 +261,67 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[1].MoverOrigin, Is.Zero);
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.False, "pre-v8 crushers read as loud");
             Assert.That(decoded.Skill, Is.EqualTo(Skill.Hard), "pre-v9 saves were played on UV");
+            Assert.That(decoded.World.Sectors[0].FloorFlat, Is.Null, "pre-v10 sectors carry no flat");
+        }
+
+        const int V10SectorTailBytes = 12; // 8-byte flat name + int special
+
+        /// The current encoding with every sector's v10 tail cut out (what a
+        /// v9 writer emitted); the payload length is fixed up, the version and
+        /// checksum are left to the caller.
+        static byte[] WithoutSectorTails(byte[] current, string wadIdentity, string mapName)
+        {
+            int payloadOffset = FindPayloadOffset(current, wadIdentity, mapName);
+            int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
+            int sectorCountOffset = FindSectorCountOffset(current, payloadOffset);
+            int sectorCount = BitConverter.ToInt32(current, sectorCountOffset);
+            const int V9SectorBytes = 39 + 7;
+            var keep = new System.Collections.Generic.List<byte>(current.Length);
+            int pos = sectorCountOffset + sizeof(int);
+            for (int i = 0; i < pos; i++) keep.Add(current[i]);
+            for (int s = 0; s < sectorCount; s++)
+            {
+                for (int i = 0; i < V9SectorBytes; i++) keep.Add(current[pos + i]);
+                pos += V9SectorBytes + V10SectorTailBytes;
+            }
+            for (int i = pos; i < current.Length; i++) keep.Add(current[i]);
+            var result = keep.ToArray();
+            BitConverter.GetBytes(payloadLength - sectorCount * V10SectorTailBytes)
+                .CopyTo(result, payloadOffset - 8);
+            return result;
+        }
+
+        [Test]
+        public void Decode_v9_sector_records_read_no_floor_change_but_keep_the_skill()
+        {
+            SaveGame save = BuildGoldenSave();
+            byte[] v9 = WithoutSectorTails(SaveGameCodec.Encode(save), save.WadIdentity, save.MapName);
+            int payloadOffset = FindPayloadOffset(v9, save.WadIdentity, save.MapName);
+            int payloadLength = BitConverter.ToInt32(v9, payloadOffset - 8);
+            Assert.That(v9[payloadOffset + payloadLength - 1], Is.EqualTo((byte)Skill.Easy),
+                "the skill byte still trails the world");
+            BitConverter.GetBytes(9).CopyTo(v9, 4);
+            RecomputeChecksum(v9, save.WadIdentity, save.MapName, payloadOffset, payloadLength);
+
+            Assert.That(SaveGameCodec.TryDecode(v9, out var decoded, out string error), Is.True, error);
+            Assert.That(decoded.Version, Is.EqualTo(9));
+            Assert.That(decoded.Skill, Is.EqualTo(Skill.Easy));
+            Assert.That(decoded.World.Sectors[0].FloorFlat, Is.Null);
+            Assert.That(decoded.World.Sectors[0].Special, Is.EqualTo(-1));
+            Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 fields still read");
         }
 
         [Test]
         public void Decode_v8_payload_without_skill_byte_reads_ultra_violence()
         {
             SaveGame save = BuildGoldenSave();
-            byte[] current = SaveGameCodec.Encode(save);
-            int payloadOffset = FindPayloadOffset(current, save.WadIdentity, save.MapName);
-            int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
-            Assert.That(current[payloadOffset + payloadLength - 1], Is.EqualTo((byte)Skill.Easy),
-                "v9 writes the skill as the last payload byte");
+            byte[] v9 = WithoutSectorTails(SaveGameCodec.Encode(save), save.WadIdentity, save.MapName);
+            int payloadOffset = FindPayloadOffset(v9, save.WadIdentity, save.MapName);
+            int payloadLength = BitConverter.ToInt32(v9, payloadOffset - 8);
 
-            // A v8 writer stops one byte earlier.
-            var v8 = new byte[current.Length - 1];
-            Array.Copy(current, v8, v8.Length);
+            // A v8 writer stops one byte earlier (no skill byte).
+            var v8 = new byte[v9.Length - 1];
+            Array.Copy(v9, v8, v8.Length);
             int legacyPayloadLength = payloadLength - 1;
             BitConverter.GetBytes(8).CopyTo(v8, 4);
             BitConverter.GetBytes(legacyPayloadLength).CopyTo(v8, payloadOffset - 8);
@@ -281,6 +331,23 @@ namespace Doom.Game.Tests
             Assert.That(decoded.Version, Is.EqualTo(8));
             Assert.That(decoded.Skill, Is.EqualTo(Skill.Hard));
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 fields still read");
+        }
+
+        [Test]
+        public void Decode_rejects_a_flat_name_with_an_embedded_zero()
+        {
+            SaveGame save = BuildGoldenSave();
+            byte[] bytes = SaveGameCodec.Encode(save);
+            int payloadOffset = FindPayloadOffset(bytes, save.WadIdentity, save.MapName);
+            int payloadLength = BitConverter.ToInt32(bytes, payloadOffset - 8);
+            int sectorCountOffset = FindSectorCountOffset(bytes, payloadOffset);
+            int flatOffset = sectorCountOffset + sizeof(int) + 39 + 7; // sector 0's flat
+            Assert.That((char)bytes[flatOffset], Is.EqualTo('F'));
+            bytes[flatOffset + 2] = 0; // "FL\0OR5_2"
+            RecomputeChecksum(bytes, save.WadIdentity, save.MapName, payloadOffset, payloadLength);
+
+            Assert.That(SaveGameCodec.TryDecode(bytes, out _, out string error), Is.False);
+            Assert.That(error, Does.Contain("flat name"));
         }
 
         [Test]
@@ -506,7 +573,7 @@ namespace Doom.Game.Tests
             var sectors = new[]
             {
                 new SectorSnapshot(0, 0f, 128f, 160, false, MoverPlane.Floor, MoverPhase.None,
-                    0, 0f, 0f, 0),
+                    0, 0f, 0f, 0, floorFlat: "FLOOR5_2", special: 0),
                 new SectorSnapshot(2, 16f, 128f, 160, true, MoverPlane.Ceiling, MoverPhase.Waiting,
                     -1, 64f, 4f, 12, 0, MoverBehavior.Crusher, true, 128f, moverSilent: true),
             };
@@ -755,6 +822,8 @@ namespace Doom.Game.Tests
             r.ReadByte();  // v6 moverCycle
             r.ReadSingle();// v6 moverOrigin
             r.ReadByte();  // v8 moverSilent
+            r.ReadBytes(8); // v10 floor flat
+            r.ReadInt32(); // v10 special
         }
 
         static void SkipThing(BinaryReader r)

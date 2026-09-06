@@ -14,7 +14,9 @@ namespace Doom.Game
         /// movers (a silent crusher, type 141, stays silent after a load).
         /// v9: the campaign skill (pre-v9 saves were all played on
         /// Ultra-Violence, the port's only skill until the difficulty menu).
-        public const int SchemaVersion = 9;
+        /// v10: per-sector floor flat + special, so a floor changed by a
+        /// "…and change" special stays changed after a load.
+        public const int SchemaVersion = 10;
         /// ASCII 'D','S','A','V' — little-endian uint 0x56415344.
         public const uint Magic = 0x56415344;
 

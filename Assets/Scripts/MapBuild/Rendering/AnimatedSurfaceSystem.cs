@@ -106,47 +106,78 @@ namespace Doom.MapBuild.Rendering
 
             var renderers = FindObjectsByType<MeshRenderer>(FindObjectsSortMode.None);
             for (int i = 0; i < renderers.Length; i++)
-            {
-                var r = renderers[i];
-                if (r == null || r.sharedMaterial == null) continue;
-                var main = r.sharedMaterial.mainTexture as Texture2D;
-                if (main == null || string.IsNullOrEmpty(main.name)) continue;
-                if (!catalog.TryGet(main.name, out var seq) || !seq.IsValid) continue;
-
-                var frameNames = new string[seq.Frames.Length];
-                var frames = new Texture2D[seq.Frames.Length];
-                int startOffset = 0;
-                for (int f = 0; f < seq.Frames.Length; f++)
-                {
-                    frameNames[f] = seq.Frames[f];
-                    frames[f] = textures.GetTexture(seq.Frames[f]);
-                    if (string.Equals(seq.Frames[f], main.name, System.StringComparison.OrdinalIgnoreCase))
-                        startOffset = f;
-                }
-
-                bool fluid = MaterialSurfaceClassifier.Classify(seq.BaseName, !seq.IsWall)
-                             == MaterialSurfaceCategory.Fluid;
-
-                tracked.Add(new Tracked
-                {
-                    Renderer = r,
-                    FrameNames = frameNames,
-                    Frames = frames,
-                    Original = main,
-                    OriginalName = main.name,
-                    StartOffset = startOffset,
-                    OriginalShader = r.sharedMaterial.shader,
-                    TicDuration = Mathf.Max(1, seq.TicDuration),
-                    IsFluid = fluid,
-                    Block = new MaterialPropertyBlock(),
-                    LastIndex = -1,
-                });
-            }
+                TryTrack(renderers[i]);
 
             var profile = GraphicsModeController.Instance != null
                 ? GraphicsModeController.Instance.ActiveProfile
                 : GraphicsProfile.Classic;
             ApplyProfile(profile);
+        }
+
+        /// Track <paramref name="r"/> when its material's main texture belongs
+        /// to an animation sequence. Returns the new entry's index or -1.
+        int TryTrack(Renderer r)
+        {
+            if (r == null || r.sharedMaterial == null || catalog == null || textures == null) return -1;
+            var main = r.sharedMaterial.mainTexture as Texture2D;
+            if (main == null || string.IsNullOrEmpty(main.name)) return -1;
+            if (!catalog.TryGet(main.name, out var seq) || !seq.IsValid) return -1;
+
+            var frameNames = new string[seq.Frames.Length];
+            var frames = new Texture2D[seq.Frames.Length];
+            int startOffset = 0;
+            for (int f = 0; f < seq.Frames.Length; f++)
+            {
+                frameNames[f] = seq.Frames[f];
+                frames[f] = textures.GetTexture(seq.Frames[f]);
+                if (string.Equals(seq.Frames[f], main.name, System.StringComparison.OrdinalIgnoreCase))
+                    startOffset = f;
+            }
+
+            bool fluid = MaterialSurfaceClassifier.Classify(seq.BaseName, !seq.IsWall)
+                         == MaterialSurfaceCategory.Fluid;
+
+            tracked.Add(new Tracked
+            {
+                Renderer = r,
+                FrameNames = frameNames,
+                Frames = frames,
+                Original = main,
+                OriginalName = main.name,
+                StartOffset = startOffset,
+                OriginalShader = r.sharedMaterial.shader,
+                TicDuration = Mathf.Max(1, seq.TicDuration),
+                IsFluid = fluid,
+                Block = new MaterialPropertyBlock(),
+                LastIndex = -1,
+            });
+            return tracked.Count - 1;
+        }
+
+        /// A surface's material changed at runtime ("…and change" floor
+        /// specials): drop its old sequence, clear the frame override, and
+        /// track the new texture if that one animates too.
+        public void RetrackRenderer(Renderer r)
+        {
+            if (r == null) return;
+            for (int i = tracked.Count - 1; i >= 0; i--)
+            {
+                if (tracked[i].Renderer != r) continue;
+                r.SetPropertyBlock(null);
+                tracked.RemoveAt(i);
+            }
+
+            int idx = TryTrack(r);
+            if (idx < 0) return;
+            var t = tracked[idx];
+            var variant = GraphicsModeController.Instance != null
+                ? GraphicsModeController.Instance.ActiveProfile.WorldTextureVariant
+                : WorldTextureVariant.Native;
+            for (int f = 0; f < t.FrameNames.Length; f++)
+                t.Frames[f] = textures.GetTexture(t.FrameNames[f], variant);
+            tracked[idx] = t;
+            if (enhancedFluids) PromoteFluidShaders();
+            ApplyCurrentFrame();
         }
 
         public void ApplyProfile(GraphicsProfile profile)

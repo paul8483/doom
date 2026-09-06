@@ -873,7 +873,7 @@ namespace Doom.MapBuild
             bool any = false;
             foreach (int s in targets)
             {
-                StartMover(s, sp);
+                StartMover(s, sp, lineIndex);
                 any = true;
             }
 
@@ -951,7 +951,23 @@ namespace Doom.MapBuild
             return new Vector3(sx / n * worldScale, 0f, sy / n * worldScale);
         }
 
-        void StartMover(int sector, LineSpecial sp)
+        /// Live sector record (flat / special after "…and change" specials).
+        public Sector GetSectorForTest(int sector) => map.Sectors[sector];
+
+        /// The "…and change" specials rewrite the sector's floorpic (and
+        /// sometimes its special) on the live map; the floor material follows.
+        void ApplyFloorChange(int sector, FloorChange change)
+        {
+            if (change.IsNone || sector < 0 || sector >= map.Sectors.Length) return;
+            var cur = map.Sectors[sector];
+            ushort special = (ushort)Mathf.Clamp(change.Special, 0, ushort.MaxValue);
+            bool flatChanged = !string.Equals(cur.FloorFlat, change.FloorFlat, System.StringComparison.OrdinalIgnoreCase);
+            if (!flatChanged && cur.Special == special) return;
+            map.Sectors[sector] = cur.WithFloor(change.FloorFlat, special);
+            if (flatChanged) geometry?.SetFloorFlat(sector, change.FloorFlat);
+        }
+
+        void StartMover(int sector, LineSpecial sp, int lineIndex = -1)
         {
             if (sector < 0 || sector >= map.Sectors.Length) return;
             if (CrusherRules.TryGet(sp.Type, out var crusher))
@@ -1014,9 +1030,12 @@ namespace Doom.MapBuild
             else if (sp.Category == SpecialCategory.Plat && sp.Direction == MoveDirection.Up)
             {
                 // raiseAndChange / raiseToNearestAndChange: the floor rises once
-                // and stays (the flat change is not modelled). These used to run
-                // as down-wait-up lifts.
+                // and stays; EV_DoPlat rewrites floorpic (and special for the
+                // to-nearest kinds) BEFORE the move. These used to run as
+                // down-wait-up lifts.
                 int targetH = SectorActions.ComputeTargetHeight(map, heights, sector, sp.Target);
+                var change = FloorChangeRules.Resolve(map, heights, lineIndex, sector, targetH);
+                if (change.Timing == FloorChangeTiming.AtStart) ApplyFloorChange(sector, change);
                 mover.Begin(heights, geometry, sector, SectorMover.Surface.Floor,
                             targetH, speed, cycle: false, waitSeconds: 0f, onDone: () => moving[sector] = false,
                             sound, MoverSoundProfile.FloorOrLift, SectorSoundOrigin(sector));
@@ -1040,8 +1059,15 @@ namespace Doom.MapBuild
             else if (sp.Category == SpecialCategory.Floor)
             {
                 int targetH = SectorActions.ComputeTargetHeight(map, heights, sector, sp.Target);
+                // raiseFloor24AndChange swaps at activation; lowerAndChange
+                // resolves the neighbour now and swaps when T_MoveFloor ends.
+                var change = FloorChangeRules.Resolve(map, heights, lineIndex, sector, targetH);
+                if (change.Timing == FloorChangeTiming.AtStart) ApplyFloorChange(sector, change);
+                System.Action onDone = change.Timing == FloorChangeTiming.AtEnd
+                    ? () => { ApplyFloorChange(sector, change); moving[sector] = false; }
+                    : () => moving[sector] = false;
                 mover.Begin(heights, geometry, sector, SectorMover.Surface.Floor,
-                            targetH, speed, cycle: false, waitSeconds: 0f, onDone: () => moving[sector] = false,
+                            targetH, speed, cycle: false, waitSeconds: 0f, onDone: onDone,
                             sound, MoverSoundProfile.FloorOrLift, SectorSoundOrigin(sector));
             }
             else if (sp.Category == SpecialCategory.Stair)
