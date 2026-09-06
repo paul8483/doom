@@ -189,6 +189,9 @@ namespace Doom.Graphics
                 "M_DOOM", "M_NGAME", "M_OPTION", "M_LOADG", "M_SAVEG", "M_QUITG",
                 "M_ENDGAM", "M_SKULL1", "M_SKULL2", "M_PAUSE",
                 "M_LGTTL", "M_SGTTL",
+                // New Game skill menu (M_DrawNewGame + NewDef rows).
+                "M_NEWG", "M_SKILL",
+                "M_JKILL", "M_ROUGH", "M_HURT", "M_ULTRA", "M_NMARE",
                 // Options submenu (m_menu.c + Freedoom sound/sensitivity rows).
                 "M_OPTTTL", "M_SFXVOL", "M_MUSVOL", "M_MSENS",
                 "M_THERML", "M_THERMM", "M_THERMR", "M_THERMO",

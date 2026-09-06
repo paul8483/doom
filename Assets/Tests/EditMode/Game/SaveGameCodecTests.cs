@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using NUnit.Framework;
 using Doom.Game;
+using Doom.Things;
 
 namespace Doom.Game.Tests
 {
@@ -23,6 +24,7 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[1].MoverCycle, Is.True);
             Assert.That(decoded.World.Sectors[1].MoverOrigin, Is.EqualTo(128f));
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 silent-crusher flag");
+            Assert.That(decoded.Skill, Is.EqualTo(Skill.Easy), "v9 campaign skill");
             Assert.That(decoded.World.Projectiles[0].Owner, Is.EqualTo(SaveEntityId.MapThing(0)));
             Assert.That(decoded.World.Projectiles[0].Phase, Is.EqualTo(ProjectilePhase.Exploding));
             Assert.That(decoded.World.Projectiles[0].FrameIndex, Is.EqualTo(2));
@@ -45,7 +47,7 @@ namespace Doom.Game.Tests
         public void Decode_v1_defaults_rocket_and_chainsaw_state()
         {
             const string wad = "wad:test";
-            byte[] current = SaveGameCodec.Encode(BuildMinimalSave(wad));
+            byte[] current = WithoutSkillTail(SaveGameCodec.Encode(BuildMinimalSave(wad)), wad, "E1M1");
             int payloadOffset = FindPayloadOffset(current, wad, "E1M1");
             int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
             const int V1PlayerBytes = 67;
@@ -79,7 +81,7 @@ namespace Doom.Game.Tests
         public void Decode_v2_defaults_chainsaw_state()
         {
             const string wad = "wad:test";
-            byte[] current = SaveGameCodec.Encode(BuildMinimalSave(wad));
+            byte[] current = WithoutSkillTail(SaveGameCodec.Encode(BuildMinimalSave(wad)), wad, "E1M1");
             int payloadOffset = FindPayloadOffset(current, wad, "E1M1");
             int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
             const int V2PlayerBytes = 72;
@@ -110,7 +112,7 @@ namespace Doom.Game.Tests
         public void Decode_v3_defaults_cell_and_plasma_bfg_state()
         {
             const string wad = "wad:test";
-            byte[] current = SaveGameCodec.Encode(BuildMinimalSave(wad));
+            byte[] current = WithoutSkillTail(SaveGameCodec.Encode(BuildMinimalSave(wad)), wad, "E1M1");
             int payloadOffset = FindPayloadOffset(current, wad, "E1M1");
             int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
             const int V3PlayerBytes = 73;
@@ -139,7 +141,7 @@ namespace Doom.Game.Tests
         {
             const string wad = "wad:test";
             SaveGame save = BuildProjectileSave(wad);
-            byte[] current = SaveGameCodec.Encode(save);
+            byte[] current = WithoutSkillTail(SaveGameCodec.Encode(save), wad, "E1M1");
             int payloadOffset = FindPayloadOffset(current, wad, "E1M1");
             int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
             const int V3PlayerBytes = 73;
@@ -222,6 +224,9 @@ namespace Doom.Game.Tests
                 skip.Add((pos, 1));
                 pos += 1;
             }
+            // v9 trails the campaign skill byte after the world.
+            skip.Add((pos, 1));
+            pos += 1;
             Assert.That(pos, Is.EqualTo(payloadOffset + payloadLength),
                 "test walker must land exactly on the payload end");
 
@@ -251,6 +256,66 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[1].MoverCycle, Is.False);
             Assert.That(decoded.World.Sectors[1].MoverOrigin, Is.Zero);
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.False, "pre-v8 crushers read as loud");
+            Assert.That(decoded.Skill, Is.EqualTo(Skill.Hard), "pre-v9 saves were played on UV");
+        }
+
+        [Test]
+        public void Decode_v8_payload_without_skill_byte_reads_ultra_violence()
+        {
+            SaveGame save = BuildGoldenSave();
+            byte[] current = SaveGameCodec.Encode(save);
+            int payloadOffset = FindPayloadOffset(current, save.WadIdentity, save.MapName);
+            int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
+            Assert.That(current[payloadOffset + payloadLength - 1], Is.EqualTo((byte)Skill.Easy),
+                "v9 writes the skill as the last payload byte");
+
+            // A v8 writer stops one byte earlier.
+            var v8 = new byte[current.Length - 1];
+            Array.Copy(current, v8, v8.Length);
+            int legacyPayloadLength = payloadLength - 1;
+            BitConverter.GetBytes(8).CopyTo(v8, 4);
+            BitConverter.GetBytes(legacyPayloadLength).CopyTo(v8, payloadOffset - 8);
+            RecomputeChecksum(v8, save.WadIdentity, save.MapName, payloadOffset, legacyPayloadLength);
+
+            Assert.That(SaveGameCodec.TryDecode(v8, out var decoded, out string error), Is.True, error);
+            Assert.That(decoded.Version, Is.EqualTo(8));
+            Assert.That(decoded.Skill, Is.EqualTo(Skill.Hard));
+            Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 fields still read");
+        }
+
+        [Test]
+        public void Decode_rejects_undefined_skill_byte()
+        {
+            SaveGame save = BuildGoldenSave();
+            byte[] bytes = SaveGameCodec.Encode(save);
+            int payloadOffset = FindPayloadOffset(bytes, save.WadIdentity, save.MapName);
+            int payloadLength = BitConverter.ToInt32(bytes, payloadOffset - 8);
+            bytes[payloadOffset + payloadLength - 1] = 9;
+            RecomputeChecksum(bytes, save.WadIdentity, save.MapName, payloadOffset, payloadLength);
+
+            Assert.That(SaveGameCodec.TryDecode(bytes, out _, out string error), Is.False);
+            Assert.That(error, Does.Contain("skill"));
+        }
+
+        [Test]
+        public void Every_skill_round_trips()
+        {
+            foreach (Skill skill in Enum.GetValues(typeof(Skill)))
+            {
+                var player = BuildDefaultPlayer();
+                Assert.That(WorldSnapshot.TryCreate(
+                    0, 0, default,
+                    Array.Empty<int>(), Array.Empty<int>(), Array.Empty<int>(),
+                    Array.Empty<SectorSnapshot>(), Array.Empty<LineSnapshot>(),
+                    Array.Empty<ThingSnapshot>(), Array.Empty<ProjectileSnapshot>(),
+                    Array.Empty<SpawnedPickupSnapshot>(),
+                    out var world, out _), Is.True);
+                Assert.That(SaveGame.TryCreate("E1M1", "wad:test", player, world, skill,
+                    out var save, out _), Is.True);
+                SaveGame decoded = SaveGameCodec.Decode(SaveGameCodec.Encode(save));
+                Assert.That(decoded.Skill, Is.EqualTo(skill));
+                Assert.That(decoded, Is.EqualTo(save));
+            }
         }
 
         [Test]
@@ -475,7 +540,7 @@ namespace Doom.Game.Tests
                 out var world, out _), Is.True);
 
             Assert.That(SaveGame.TryCreate("e1m1", "wad:len=123;hash=abc", player, world,
-                out var save, out _), Is.True);
+                Skill.Easy, out var save, out _), Is.True);
             return save;
         }
 
@@ -523,6 +588,19 @@ namespace Doom.Game.Tests
                 0, false, 0, 0,
                 out var player, out _), Is.True);
             return player;
+        }
+
+        /// Pre-v9 shape of a current encoding: the trailing campaign-skill byte
+        /// dropped and the payload length shortened. Callers rewrite the version
+        /// and recompute the checksum themselves.
+        static byte[] WithoutSkillTail(byte[] current, string wadIdentity, string mapName)
+        {
+            int payloadOffset = FindPayloadOffset(current, wadIdentity, mapName);
+            int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
+            var stripped = new byte[current.Length - 1];
+            Array.Copy(current, stripped, stripped.Length);
+            BitConverter.GetBytes(payloadLength - 1).CopyTo(stripped, payloadOffset - 8);
+            return stripped;
         }
 
         static int FindPayloadOffset(byte[] data, string wadIdentity, string mapName)

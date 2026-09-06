@@ -11,6 +11,7 @@ using Doom.Map;
 using Doom.MapBuild;
 using Doom.MapBuild.Rendering;
 using Doom.Specials;
+using Doom.Things;
 using Doom.Wad;
 
 namespace Doom.Stage3.PlayTests
@@ -214,6 +215,56 @@ namespace Doom.Stage3.PlayTests
             Assert.That(after.KillIds, Does.Contain(zombieIndex));
             Assert.That(after.NextSpawnId, Is.EqualTo(before.NextSpawnId));
             Assert.That(GameFlowController.Instance.State, Is.EqualTo(GameFlowState.Playing));
+        }
+
+        [UnityTest]
+        public IEnumerator Save_load_keeps_the_campaign_skill()
+        {
+            GameFlowController.AutoStartPlaying = false;
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            yield return null; yield return null;
+            for (int i = 0; i < 60; i++)
+            {
+                if (GameFlowController.Instance != null &&
+                    GameFlowController.Instance.State == GameFlowState.MainMenu) break;
+                yield return null;
+            }
+            Assert.That(GameFlowController.Instance.State, Is.EqualTo(GameFlowState.MainMenu));
+
+            GameFlowController.Instance.StartNewGame(Skill.Baby);
+            yield return WaitForPlayer("E1M1");
+            Time.captureDeltaTime = 1f / 60f;
+            WireTestStore();
+            Assert.That(GameSessionHost.Instance.Session.Skill, Is.EqualTo(Skill.Baby));
+            int babyKills = Object.FindAnyObjectByType<LevelStatsTracker>().Stats.KillTotal;
+
+            var flow = GameFlowController.Ensure();
+            flow.RequestPause();
+            yield return null;
+            var saves = SaveGameController.Ensure();
+            Assert.That(saves.TrySave(2), Is.True, saves.LastError);
+            Assert.That(testStore.TryRead("slot2", out SaveGame written, out string readErr), Is.True, readErr);
+            Assert.That(written.Skill, Is.EqualTo(Skill.Baby));
+
+            // Quit to the menu so the load has to bring the skill back itself.
+            flow.QuitToMainMenu();
+            for (int i = 0; i < 120; i++)
+            {
+                if (GameFlowController.Instance != null &&
+                    GameFlowController.Instance.State == GameFlowState.MainMenu) break;
+                yield return null;
+            }
+            Assert.That(GameSessionHost.Instance.Session.IsActive, Is.False);
+            Assert.That(GameSessionHost.CurrentSkill, Is.EqualTo(ThingSpawnRules.DefaultSkill));
+
+            saves = SaveGameController.Ensure();
+            saves.SetStoreForTests(testStore);
+            Assert.That(saves.TryLoad(2), Is.True, saves.LastError);
+            yield return WaitForPlayer("E1M1");
+
+            Assert.That(GameSessionHost.Instance.Session.Skill, Is.EqualTo(Skill.Baby));
+            Assert.That(Object.FindAnyObjectByType<LevelStatsTracker>().Stats.KillTotal,
+                Is.EqualTo(babyKills), "the restored map spawns the saved skill's roster");
         }
 
         [UnityTest]

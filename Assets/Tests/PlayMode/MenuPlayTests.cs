@@ -3,7 +3,11 @@ using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
+using Doom.Game;
+using Doom.Map;
 using Doom.MapBuild;
+using Doom.Things;
+using Doom.Wad;
 
 namespace Doom.Stage3.PlayTests
 {
@@ -50,6 +54,7 @@ namespace Doom.Stage3.PlayTests
 
             var flow = GameFlowController.Instance;
             flow.Menu.Activate(MenuAction.NewGame);
+            flow.Menu.Activate(MenuAction.SkillHard);
 
             yield return WaitForPlayer("E1M1");
             Assert.That(GameFlowController.Instance.State, Is.EqualTo(GameFlowState.Playing));
@@ -70,6 +75,7 @@ namespace Doom.Stage3.PlayTests
 
             var flow = GameFlowController.Instance;
             flow.Menu.Activate(MenuAction.NewGame);
+            flow.Menu.Activate(MenuAction.SkillHard);
 
             bool sawLoading = false;
             for (int i = 0; i < 300; i++)
@@ -219,6 +225,99 @@ namespace Doom.Stage3.PlayTests
             Assert.That(GameFlowController.Instance.State, Is.EqualTo(GameFlowState.Playing));
             Assert.That(pc.enabled, Is.True);
             Assert.That(health.Health, Is.EqualTo(100));
+        }
+
+        [UnityTest]
+        public IEnumerator NewGame_opens_skill_menu_on_hurt_me_plenty_and_escapes_back()
+        {
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            yield return WaitForFlow(GameFlowState.MainMenu);
+
+            var flow = GameFlowController.Instance;
+            flow.Menu.Activate(MenuAction.NewGame);
+            Assert.That(flow.State, Is.EqualTo(GameFlowState.MainMenu), "no map build yet");
+            Assert.That(flow.Menu.Kind, Is.EqualTo(MenuKind.Skill));
+            Assert.That(flow.Menu.SelectedIndex, Is.EqualTo(MenuController.DefaultSkillRow));
+            Assert.That(GameObject.Find("Player"), Is.Null);
+
+            flow.Menu.Activate(MenuAction.Back);
+            Assert.That(flow.Menu.Kind, Is.EqualTo(MenuKind.Main));
+            Assert.That(flow.State, Is.EqualTo(GameFlowState.MainMenu));
+        }
+
+        [UnityTest]
+        public IEnumerator Easy_skill_spawns_the_easy_roster_and_counts_it()
+        {
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            yield return WaitForFlow(GameFlowState.MainMenu);
+
+            var flow = GameFlowController.Instance;
+            flow.Menu.Activate(MenuAction.NewGame);
+            flow.Menu.Activate(MenuAction.SkillEasy);
+            yield return WaitForPlayer("E1M1");
+
+            Assert.That(GameSessionHost.Instance.Session.Skill, Is.EqualTo(Skill.Easy));
+            Assert.That(GameSessionHost.CurrentSkill, Is.EqualTo(Skill.Easy));
+
+            CountRoster("E1M1", Skill.Easy, out int easyKills, out int easyThings);
+            CountRoster("E1M1", Skill.Hard, out int hardKills, out int hardThings);
+            Assert.That(easyThings, Is.LessThan(hardThings), "E1M1 must carry UV-only things");
+
+            var stats = Object.FindAnyObjectByType<LevelStatsTracker>().Stats;
+            Assert.That(stats.KillTotal, Is.EqualTo(easyKills));
+            Assert.That(stats.KillTotal, Is.Not.EqualTo(hardKills));
+
+            // EnemyHealth also sits on exploding barrels; monsters carry the brain.
+            int spawnedMonsters = Object.FindObjectsByType<MonsterController>(FindObjectsSortMode.None).Length;
+            Assert.That(spawnedMonsters, Is.EqualTo(easyKills), "monsters on the map follow the easy bit");
+        }
+
+        [UnityTest]
+        public IEnumerator Nightmare_asks_for_confirmation_before_starting()
+        {
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            yield return WaitForFlow(GameFlowState.MainMenu);
+
+            var flow = GameFlowController.Instance;
+            flow.Menu.Activate(MenuAction.NewGame);
+            flow.Menu.Activate(MenuAction.SkillNightmare);
+            Assert.That(flow.Menu.NightmareConfirmPending, Is.True);
+            Assert.That(flow.State, Is.EqualTo(GameFlowState.MainMenu), "nothing starts before Y");
+            Assert.That(flow.Menu.StatusMessage, Does.Contain("REMOTELY FAIR"));
+
+            flow.Menu.CancelNightmare();
+            Assert.That(flow.Menu.NightmareConfirmPending, Is.False);
+            Assert.That(flow.Menu.Kind, Is.EqualTo(MenuKind.Skill));
+            Assert.That(flow.Menu.StatusMessage, Is.Null);
+
+            flow.Menu.Activate(MenuAction.SkillNightmare);
+            flow.Menu.ConfirmNightmare();
+            yield return WaitForPlayer("E1M1");
+            Assert.That(GameSessionHost.Instance.Session.Skill, Is.EqualTo(Skill.Nightmare));
+            // Nightmare shares the UV roster (skill bit 4).
+            CountRoster("E1M1", Skill.Hard, out int hardKills, out _);
+            Assert.That(Object.FindAnyObjectByType<LevelStatsTracker>().Stats.KillTotal,
+                Is.EqualTo(hardKills));
+        }
+
+        /// P_SpawnMapThing over the WAD: things and CountKill monsters that
+        /// spawn on <paramref name="skill"/> in single player.
+        static void CountRoster(string map, Skill skill, out int kills, out int things)
+        {
+            string wadPath = System.IO.Path.Combine(
+                Application.streamingAssetsPath, "wads", "freedoom1.wad");
+            using var wad = WadFile.Open(wadPath);
+            var data = MapData.Load(wad, map);
+            kills = 0;
+            things = 0;
+            foreach (var t in data.Things)
+            {
+                if (t.Type >= 1 && t.Type <= 4 || t.Type == 11) continue;
+                if (!ThingSpawnRules.ShouldSpawnSinglePlayer(t.Flags, skill)) continue;
+                if (!ThingTable.TryGet(t.Type, out var def)) continue;
+                things++;
+                if (def.Has(ThingFlags.CountKill)) kills++;
+            }
         }
 
         static IEnumerator WaitForFlow(GameFlowState expected)

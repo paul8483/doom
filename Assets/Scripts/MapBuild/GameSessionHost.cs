@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using UnityEngine;
 using Doom.Game;
+using Doom.Things;
 using Doom.MapBuild.Rendering;
 
 namespace Doom.MapBuild
@@ -37,6 +38,13 @@ namespace Doom.MapBuild
             var host = go.AddComponent<GameSessionHost>();
             return host;
         }
+
+        /// Skill of the active session; the port's fixed Ultra-Violence when no
+        /// session is active (editor auto-play, tests).
+        public static Skill CurrentSkill =>
+            Instance != null && Instance.Session != null && Instance.Session.IsActive
+                ? Instance.Session.Skill
+                : ThingSpawnRules.DefaultSkill;
 
         public int AllocateSpawnId() => NextSpawnId++;
 

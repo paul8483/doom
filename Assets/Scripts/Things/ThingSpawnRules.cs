@@ -13,9 +13,31 @@ namespace Doom.Things
         public const int Ambush = 0x8;
         public const int NotSingle = 0x10;
 
-        /// The port has no difficulty menu; it plays Ultra-Violence (the hard
-        /// skill bit), which keeps the largest roster the map author placed.
+        /// Skill used when no session picked one (editor auto-play, tests):
+        /// Ultra-Violence keeps the largest roster the map author placed.
+        public const Skill DefaultSkill = Skill.Hard;
+
+        /// THINGS bit of <see cref="DefaultSkill"/>.
         public const int DefaultSkillBit = SkillHardBit;
+
+        /// P_SpawnMapThing: baby and easy share bit 1, medium is bit 2, hard
+        /// and nightmare share bit 4.
+        public static int SkillBitFor(Skill skill)
+        {
+            switch (skill)
+            {
+                case Skill.Baby:
+                case Skill.Easy:
+                    return SkillEasyBit;
+                case Skill.Medium:
+                    return SkillMediumBit;
+                default:
+                    return SkillHardBit;
+            }
+        }
+
+        public static bool ShouldSpawnSinglePlayer(int flags, Skill skill) =>
+            ShouldSpawnSinglePlayer(flags, SkillBitFor(skill));
 
         public static bool ShouldSpawnSinglePlayer(int flags, int skillBit = DefaultSkillBit)
         {

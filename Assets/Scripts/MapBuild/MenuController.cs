@@ -1,5 +1,6 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
+using Doom.Things;
 
 namespace Doom.MapBuild
 {
@@ -10,6 +11,9 @@ namespace Doom.MapBuild
         Pause,
         SaveSlots,
         LoadSlots,
+        /// New Game skill pick (vanilla NewDef; the episode menu is skipped
+        /// because Freedoom Phase 1 / this port ships only E1).
+        Skill,
     }
 
     public enum MenuAction
@@ -28,6 +32,11 @@ namespace Doom.MapBuild
         Slot4,
         Slot5,
         Back,
+        SkillBaby,
+        SkillEasy,
+        SkillMedium,
+        SkillHard,
+        SkillNightmare,
     }
 
     /// WAD-driven main/pause menu. Navigation via keyboard; tests call ActivateSelected.
@@ -59,6 +68,21 @@ namespace Doom.MapBuild
             new Item { Patch = "M_ENDGAM", FallbackLabel = "End Game", Action = MenuAction.QuitToMain, X = 97, Y = 132 },
         };
 
+        // NewDef (m_menu.c): x 48, y 63, 16 px rows, cursor starts on
+        // "Hurt me plenty".
+        static readonly Item[] SkillItems =
+        {
+            new Item { Patch = "M_JKILL", FallbackLabel = "I'm too young to die.", Action = MenuAction.SkillBaby, X = 48, Y = 63 },
+            new Item { Patch = "M_ROUGH", FallbackLabel = "Hey, not too rough.", Action = MenuAction.SkillEasy, X = 48, Y = 79 },
+            new Item { Patch = "M_HURT", FallbackLabel = "Hurt me plenty.", Action = MenuAction.SkillMedium, X = 48, Y = 95 },
+            new Item { Patch = "M_ULTRA", FallbackLabel = "Ultra-Violence.", Action = MenuAction.SkillHard, X = 48, Y = 111 },
+            new Item { Patch = "M_NMARE", FallbackLabel = "Nightmare!", Action = MenuAction.SkillNightmare, X = 48, Y = 127 },
+        };
+
+        public const int DefaultSkillRow = (int)Skill.Medium;
+        /// M_VerifyNightmare: NIGHTMARE string from d_englsh.h, Y/N prompt.
+        const string NightmareWarning = "ARE YOU SURE? THIS SKILL LEVEL\nISN'T EVEN REMOTELY FAIR.\n\nPRESS Y OR N.";
+
         GameFlowController flow;
         HudTextureCache textures;
         Item[] items = System.Array.Empty<Item>();
@@ -68,6 +92,8 @@ namespace Doom.MapBuild
         MenuKind returnKind = MenuKind.None;
 
         public MenuKind Kind { get; private set; } = MenuKind.None;
+        /// Nightmare was picked and waits for the Y/N answer.
+        public bool NightmareConfirmPending { get; private set; }
         public bool IsVisible => Kind != MenuKind.None;
         public int SelectedIndex => selected;
         public string StatusMessage => statusMessage;
@@ -101,19 +127,20 @@ namespace Doom.MapBuild
             Kind = MenuKind.None;
             items = System.Array.Empty<Item>();
             statusMessage = null;
+            NightmareConfirmPending = false;
             enabled = false;
         }
 
         public void MoveSelection(int delta)
         {
-            if (!IsVisible || items.Length == 0) return;
+            if (!IsVisible || items.Length == 0 || NightmareConfirmPending) return;
             selected = (selected + delta + items.Length) % items.Length;
             statusMessage = null;
         }
 
         public void ActivateSelected()
         {
-            if (!IsVisible || items.Length == 0) return;
+            if (!IsVisible || items.Length == 0 || NightmareConfirmPending) return;
             Activate(items[selected].Action);
         }
 
@@ -125,7 +152,24 @@ namespace Doom.MapBuild
             switch (action)
             {
                 case MenuAction.NewGame:
-                    flow.StartNewGame();
+                    ShowSkillMenu();
+                    break;
+                case MenuAction.SkillBaby:
+                    flow.StartNewGame(Skill.Baby);
+                    break;
+                case MenuAction.SkillEasy:
+                    flow.StartNewGame(Skill.Easy);
+                    break;
+                case MenuAction.SkillMedium:
+                    flow.StartNewGame(Skill.Medium);
+                    break;
+                case MenuAction.SkillHard:
+                    flow.StartNewGame(Skill.Hard);
+                    break;
+                case MenuAction.SkillNightmare:
+                    // M_ChooseSkill → M_VerifyNightmare: ask before starting.
+                    NightmareConfirmPending = true;
+                    statusMessage = NightmareWarning;
                     break;
                 case MenuAction.Resume:
                     flow.Resume();
@@ -151,7 +195,7 @@ namespace Doom.MapBuild
                     SettingsController.Ensure().OpenOptions();
                     break;
                 case MenuAction.Back:
-                    ReturnFromSlots();
+                    ReturnToParent();
                     break;
                 case MenuAction.Slot0:
                 case MenuAction.Slot1:
@@ -162,6 +206,34 @@ namespace Doom.MapBuild
                     HandleSlot(action - MenuAction.Slot0);
                     break;
             }
+        }
+
+        /// Y on the nightmare prompt (M_VerifyNightmare 'y').
+        public void ConfirmNightmare()
+        {
+            if (!NightmareConfirmPending) return;
+            NightmareConfirmPending = false;
+            statusMessage = null;
+            if (flow == null) flow = GameFlowController.Ensure();
+            flow.StartNewGame(Skill.Nightmare);
+        }
+
+        /// N / Escape on the nightmare prompt: back to the skill rows.
+        public void CancelNightmare()
+        {
+            if (!NightmareConfirmPending) return;
+            NightmareConfirmPending = false;
+            statusMessage = null;
+        }
+
+        void ShowSkillMenu()
+        {
+            returnKind = Kind;
+            Kind = MenuKind.Skill;
+            items = SkillItems;
+            selected = DefaultSkillRow;
+            statusMessage = null;
+            NightmareConfirmPending = false;
         }
 
         void ShowSlotMenu(bool load)
@@ -224,9 +296,10 @@ namespace Doom.MapBuild
             }
         }
 
-        void ReturnFromSlots()
+        void ReturnToParent()
         {
             statusMessage = null;
+            NightmareConfirmPending = false;
             if (returnKind == MenuKind.Main)
                 ShowMain(textures);
             else
@@ -244,6 +317,14 @@ namespace Doom.MapBuild
             var kb = Keyboard.current;
             if (kb == null) return;
 
+            if (NightmareConfirmPending)
+            {
+                if (kb.yKey.wasPressedThisFrame) ConfirmNightmare();
+                else if (kb.nKey.wasPressedThisFrame || kb.escapeKey.wasPressedThisFrame)
+                    CancelNightmare();
+                return;
+            }
+
             if (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame)
                 MoveSelection(-1);
             if (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame)
@@ -251,7 +332,7 @@ namespace Doom.MapBuild
             if (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame)
                 ActivateSelected();
             if (kb.escapeKey.wasPressedThisFrame &&
-                (Kind == MenuKind.SaveSlots || Kind == MenuKind.LoadSlots))
+                (Kind == MenuKind.SaveSlots || Kind == MenuKind.LoadSlots || Kind == MenuKind.Skill))
                 Activate(MenuAction.Back);
         }
 
@@ -263,6 +344,8 @@ namespace Doom.MapBuild
 
             if (Kind == MenuKind.Main)
                 DrawMainBackground(t);
+            else if (Kind == MenuKind.Skill)
+                DrawSkillBackground(t);
             else if (Kind == MenuKind.SaveSlots || Kind == MenuKind.LoadSlots)
                 DrawSlotBackground(t);
             else
@@ -275,7 +358,44 @@ namespace Doom.MapBuild
                 DrawItem(t, items[i], i == selected);
 
             if (!string.IsNullOrEmpty(statusMessage))
-                DrawHuStringCentered(t, 170f, statusMessage.ToUpperInvariant());
+                DrawStatusMessage(t);
+        }
+
+        void DrawStatusMessage(in VirtualScreenRenderer.Transform t)
+        {
+            // Multi-line prompts (nightmare warning) stack upward from the
+            // usual status row so the rows never overlap the menu items.
+            string[] lines = statusMessage.ToUpperInvariant().Split('\n');
+            const float RowHeight = 9f;
+            float y = 170f - RowHeight * (lines.Length - 1);
+            for (int i = 0; i < lines.Length; i++)
+                DrawHuStringCentered(t, y + i * RowHeight, lines[i]);
+        }
+
+        /// M_DrawNewGame: M_NEWG at (96,14) and M_SKILL at (54,38). Vanilla
+        /// draws them over the title screen, but Freedoom's TITLEPIC is far
+        /// busier than Doom's (full-height logo + artwork) and the red menu
+        /// font vanished into it — so the rows sit on the same solid plate the
+        /// Options and Load/Save submenus use.
+        void DrawSkillBackground(in VirtualScreenRenderer.Transform t)
+        {
+            DrawSlotBackground(t);
+
+            if (textures != null && textures.TryGet("M_NEWG", out var newg))
+            {
+                var r = VirtualScreenRenderer.ToScreenSnapped(t, 96, 14, newg.Width, newg.Height);
+                GUI.DrawTexture(r, newg.Texture);
+            }
+            else
+                DrawHuStringCentered(t, 14f, "NEW GAME");
+
+            if (textures != null && textures.TryGet("M_SKILL", out var skill))
+            {
+                var r = VirtualScreenRenderer.ToScreenSnapped(t, 54, 38, skill.Width, skill.Height);
+                GUI.DrawTexture(r, skill.Texture);
+            }
+            else
+                DrawHuStringCentered(t, 38f, "CHOOSE SKILL LEVEL:");
         }
 
         void DrawSlotBackground(in VirtualScreenRenderer.Transform t)

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using NUnit.Framework;
 using Doom.Game;
+using Doom.Things;
 
 namespace Doom.Game.Tests
 {
@@ -11,6 +12,42 @@ namespace Doom.Game.Tests
         {
             "E1M1", "E1M2", "E1M3", "E1M4", "E1M5", "E1M6", "E1M7", "E1M8", "E1M9"
         };
+
+        [Test]
+        public void BeginNewGame_without_skill_uses_the_port_default()
+        {
+            var s = new SessionState();
+            Assert.That(s.Skill, Is.EqualTo(ThingSpawnRules.DefaultSkill), "idle session");
+            s.BeginNewGame("E1M1", FullE1);
+            Assert.That(s.Skill, Is.EqualTo(Skill.Hard));
+        }
+
+        [Test]
+        public void BeginNewGame_stores_the_chosen_skill_for_the_campaign()
+        {
+            var s = new SessionState();
+            s.BeginNewGame("E1M1", FullE1, Skill.Baby);
+            Assert.That(s.Skill, Is.EqualTo(Skill.Baby));
+
+            // Map changes and death restarts keep gameskill.
+            s.Advance(ExitKind.Normal, PlayerCarryState.FreshStart());
+            Assert.That(s.CurrentMap, Is.EqualTo("E1M2"));
+            Assert.That(s.Skill, Is.EqualTo(Skill.Baby));
+            s.RestartCurrentMap();
+            Assert.That(s.Skill, Is.EqualTo(Skill.Baby));
+
+            s.Clear();
+            Assert.That(s.Skill, Is.EqualTo(ThingSpawnRules.DefaultSkill), "Clear resets skill");
+        }
+
+        [Test]
+        public void BeginNewGame_rejects_undefined_skill()
+        {
+            var s = new SessionState();
+            Assert.Throws<ArgumentOutOfRangeException>(
+                () => s.BeginNewGame("E1M1", FullE1, (Skill)7));
+            Assert.That(s.IsActive, Is.False);
+        }
 
         [Test]
         public void BeginNewGame_sets_map_and_clears_carry()

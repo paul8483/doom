@@ -539,6 +539,7 @@ namespace Doom.MapBuild
             float fallbackY = bounds?.min.y ?? 0f;
             var playerGo = GameObject.Find("Player");
             int spawned = new ThingSpawner(spriteCache, worldScale, Sound)
+                { Skill = GameSessionHost.CurrentSkill }
                 .SpawnAll(map, thingsRoot.transform, fallbackY, playerGo.transform);
             Debug.Log($"MapLoader: spawned {spawned} sprite things");
 
@@ -596,7 +597,7 @@ namespace Doom.MapBuild
                 var floor = playerGo.GetComponent<FloorDamageSystem>();
                 tracker = gameObject.GetComponent<LevelStatsTracker>()
                     ?? gameObject.AddComponent<LevelStatsTracker>();
-                tracker.Init(map, floor);
+                tracker.Init(map, floor, GameSessionHost.CurrentSkill);
             }
 
             int startSpawnId = GameSessionHost.Instance != null

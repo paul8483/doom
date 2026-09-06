@@ -36,6 +36,7 @@ namespace Doom.MapBuild
                 Loadout = weapons.Loadout,
                 Keys = Keys,
                 Powers = Powers,
+                Skill = GameSessionHost.CurrentSkill,
             };
             bool ok = ItemRules.TryPickup(doomedNum, ctx, dropped);
             if (ok && ctx.PreferFist)

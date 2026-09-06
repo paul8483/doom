@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Doom.Things;
 
 namespace Doom.Game
 {
@@ -16,12 +17,20 @@ namespace Doom.Game
         public bool EpisodeComplete { get; private set; }
         public ExitKind? LastExitKind { get; private set; }
         public bool LastUsedSecretFallback { get; private set; }
+        /// Skill chosen on New Game (or carried by the loaded save). Fixed for
+        /// the whole campaign, like vanilla gameskill.
+        public Skill Skill { get; private set; } = ThingSpawnRules.DefaultSkill;
 
         public IReadOnlyList<string> AvailableMaps => availableMaps;
 
         /// Start a new campaign on <paramref name="startMap"/>. Clears carry and completion.
-        public void BeginNewGame(string startMap, IEnumerable<string> available)
+        public void BeginNewGame(string startMap, IEnumerable<string> available) =>
+            BeginNewGame(startMap, available, ThingSpawnRules.DefaultSkill);
+
+        public void BeginNewGame(string startMap, IEnumerable<string> available, Skill skill)
         {
+            if (!SkillRules.IsDefined((int)skill))
+                throw new ArgumentOutOfRangeException(nameof(skill));
             if (available == null) throw new ArgumentNullException(nameof(available));
             if (!CampaignRoute.TryNormalize(startMap, out string canonical))
                 throw new ArgumentException($"Invalid start map '{startMap}'.", nameof(startMap));
@@ -40,6 +49,7 @@ namespace Doom.Game
 
             IsActive = true;
             CurrentMap = canonical;
+            Skill = skill;
             Carry = null;
             EpisodeComplete = false;
             LastExitKind = null;
@@ -85,6 +95,7 @@ namespace Doom.Game
         {
             IsActive = false;
             CurrentMap = null;
+            Skill = ThingSpawnRules.DefaultSkill;
             Carry = null;
             EpisodeComplete = false;
             LastExitKind = null;

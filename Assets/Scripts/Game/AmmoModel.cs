@@ -62,13 +62,17 @@ namespace Doom.Game
 
         /// Doubles max ammo (idempotent) and always grants a clip of each type.
         /// Always returns true so ItemRules accepts every backpack pickup.
-        public bool GiveBackpack()
+        public bool GiveBackpack() => GiveBackpack(1);
+
+        /// <paramref name="clipScale"/>: P_GiveAmmo's skill doubling (baby /
+        /// nightmare hand out two clips of each type).
+        public bool GiveBackpack(int clipScale)
         {
             HasBackpack = true;
-            Add(AmmoType.Bullets, BackpackClipBullets);
-            Add(AmmoType.Shells, BackpackClipShells);
-            Add(AmmoType.Rockets, BackpackClipRockets);
-            Add(AmmoType.Cells, BackpackClipCells);
+            Add(AmmoType.Bullets, BackpackClipBullets * clipScale);
+            Add(AmmoType.Shells, BackpackClipShells * clipScale);
+            Add(AmmoType.Rockets, BackpackClipRockets * clipScale);
+            Add(AmmoType.Cells, BackpackClipCells * clipScale);
             return true;
         }
 

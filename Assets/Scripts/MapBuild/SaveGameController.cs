@@ -171,7 +171,8 @@ namespace Doom.MapBuild
             host.ClearPendingRestore();
             host.SetPendingRestore(save);
             host.SetNextSpawnId(0);
-            host.Session.BeginNewGame(save.MapName, GameFlowController.CollectAvailableMaps());
+            host.Session.BeginNewGame(
+                save.MapName, GameFlowController.CollectAvailableMaps(), save.Skill);
 
             flow.EnterLoading();
             SceneManager.LoadScene(PreviewSceneName, LoadSceneMode.Single);
@@ -277,7 +278,9 @@ namespace Doom.MapBuild
                 mapName = loader != null ? loader.LoadedMapName : "E1M1";
             }
 
-            if (!SaveGame.TryCreate(mapName, host.WadIdentity, playerSnap, world, out save, out error))
+            if (!SaveGame.TryCreate(
+                    mapName, host.WadIdentity, playerSnap, world, GameSessionHost.CurrentSkill,
+                    out save, out error))
                 return false;
 
             host.SyncSpawnIdFrom(registry);

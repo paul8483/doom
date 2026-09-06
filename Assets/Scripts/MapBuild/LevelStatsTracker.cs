@@ -33,13 +33,16 @@ namespace Doom.MapBuild
             if (Instance == this) Instance = null;
         }
 
-        public void Init(MapData map, FloorDamageSystem floor)
+        public void Init(MapData map, FloorDamageSystem floor) =>
+            Init(map, floor, ThingSpawnRules.DefaultSkill);
+
+        public void Init(MapData map, FloorDamageSystem floor, Skill skill)
         {
             this.map = map;
             this.floor = floor;
             Stats.Reset();
             visitedSecrets.Clear();
-            ComputeTotals(map);
+            ComputeTotals(map, skill);
         }
 
         public void RegisterKill(int mapThingIndex) => Stats.TryRegisterKill(mapThingIndex);
@@ -73,7 +76,7 @@ namespace Doom.MapBuild
                 Stats.TryRegisterSecret(sector);
         }
 
-        void ComputeTotals(MapData map)
+        void ComputeTotals(MapData map, Skill skill)
         {
             if (map == null) return;
             int kills = 0, items = 0, secrets = 0;
@@ -81,7 +84,7 @@ namespace Doom.MapBuild
             {
                 int type = map.Things[i].Type;
                 // Totals count what actually spawns (skill / MTF_NOTSINGLE filter).
-                if (!ThingSpawnRules.ShouldSpawnSinglePlayer(map.Things[i].Flags)) continue;
+                if (!ThingSpawnRules.ShouldSpawnSinglePlayer(map.Things[i].Flags, skill)) continue;
                 if (ThingTable.TryGet(type, out var def) && def.Has(ThingFlags.CountKill))
                     kills++;
                 if (LevelStats.IsCountItem(type))

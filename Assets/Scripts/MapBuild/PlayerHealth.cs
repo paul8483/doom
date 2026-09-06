@@ -29,6 +29,8 @@ namespace Doom.MapBuild
 
         public void TakeDamage(int amount, FaceAttackerSide attackerSide)
         {
+            // P_DamageMobj: sk_baby halves player damage before armor.
+            amount = SkillRules.PlayerDamage(GameSessionHost.CurrentSkill, amount);
             if (deadAnnounced || amount <= 0) return;
             int before = model.Health;
             model.ApplyDamage(amount);

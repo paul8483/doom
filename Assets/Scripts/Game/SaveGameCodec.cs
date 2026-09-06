@@ -156,11 +156,11 @@ namespace Doom.Game
 
                     if (!TryDecodePayload(
                             payload, version, out PlayerSnapshot player, out WorldSnapshot world,
-                            out error))
+                            out Doom.Things.Skill skill, out error))
                         return false;
 
                     if (!SaveGame.TryCreate(
-                            version, mapName, wadIdentity, player, world, out save, out error))
+                            version, mapName, wadIdentity, player, world, skill, out save, out error))
                         return false;
 
                     // Preserve the encoded version so older saves can be loaded and
@@ -312,6 +312,9 @@ namespace Doom.Game
             {
                 WritePlayer(w, save.Player);
                 WriteWorld(w, save.World);
+                // v9: campaign skill trails the world so every offset the
+                // legacy readers walk stays where it was.
+                w.Write((byte)save.Skill);
                 w.Flush();
                 return ms.ToArray();
             }
@@ -319,10 +322,13 @@ namespace Doom.Game
 
         static bool TryDecodePayload(
             byte[] payload, int version,
-            out PlayerSnapshot player, out WorldSnapshot world, out string error)
+            out PlayerSnapshot player, out WorldSnapshot world,
+            out Doom.Things.Skill skill, out string error)
         {
             player = null;
             world = null;
+            // Pre-v9 saves were all played on the port's fixed Ultra-Violence.
+            skill = Doom.Things.ThingSpawnRules.DefaultSkill;
             error = null;
             try
             {
@@ -331,6 +337,16 @@ namespace Doom.Game
                 {
                     if (!TryReadPlayer(r, version, out player, out error)) return false;
                     if (!TryReadWorld(r, version, out world, out error)) return false;
+                    if (version >= 9)
+                    {
+                        int raw = r.ReadByte();
+                        if (!SkillRules.IsDefined(raw))
+                        {
+                            error = "Invalid skill in save.";
+                            return false;
+                        }
+                        skill = (Doom.Things.Skill)raw;
+                    }
                     if (ms.Position != ms.Length)
                     {
                         error = "Trailing bytes in save payload.";

@@ -1,3 +1,5 @@
+using Doom.Things;
+
 namespace Doom.Game
 {
     /// Mutable bag of player models passed into ItemRules.TryPickup.
@@ -11,6 +13,9 @@ namespace Doom.Game
 
         /// Set by berserk pickup: caller should select Fist.
         public bool PreferFist;
+
+        /// Session skill: baby / nightmare double every ammo grant (P_GiveAmmo).
+        public Skill Skill = ThingSpawnRules.DefaultSkill;
     }
 
     /// Pure doomednum → pickup router (p_inter.c). Unity destroys the GO only when
@@ -45,7 +50,7 @@ namespace Doom.Game
                 case 6:  ctx.Keys.Give(PlayerKey.YellowCard); return true;
                 case 39: ctx.Keys.Give(PlayerKey.YellowSkull); return true;
 
-                case 8: return ctx.Ammo.GiveBackpack();
+                case 8: return ctx.Ammo.GiveBackpack(SkillRules.AmmoAmount(ctx.Skill, 1));
 
                 case 2023:
                     if (ctx.Health.Health < 100)
@@ -58,20 +63,20 @@ namespace Doom.Game
                     ctx.Powers.GiveIronFeet(IronFeetDurationTics);
                     return true;
 
-                case 2001: return PickWeapon(ctx, WeaponId.Shotgun, AmmoType.Shells, Clips(8, dropped));
-                case 2002: return PickWeapon(ctx, WeaponId.Chaingun, AmmoType.Bullets, Clips(20, dropped));
-                case 2003: return PickWeapon(ctx, WeaponId.RocketLauncher, AmmoType.Rockets, Clips(2, dropped));
-                case 2004: return PickWeapon(ctx, WeaponId.PlasmaRifle, AmmoType.Cells, Clips(40, dropped));
+                case 2001: return PickWeapon(ctx, WeaponId.Shotgun, AmmoType.Shells, Ammo(ctx, Clips(8, dropped)));
+                case 2002: return PickWeapon(ctx, WeaponId.Chaingun, AmmoType.Bullets, Ammo(ctx, Clips(20, dropped)));
+                case 2003: return PickWeapon(ctx, WeaponId.RocketLauncher, AmmoType.Rockets, Ammo(ctx, Clips(2, dropped)));
+                case 2004: return PickWeapon(ctx, WeaponId.PlasmaRifle, AmmoType.Cells, Ammo(ctx, Clips(40, dropped)));
                 case 2005: return ctx.Loadout.Give(WeaponId.Chainsaw);
-                case 2006: return PickWeapon(ctx, WeaponId.Bfg9000, AmmoType.Cells, Clips(40, dropped));
-                case 2007: return ctx.Ammo.Add(AmmoType.Bullets, Clips(10, dropped));
-                case 2048: return ctx.Ammo.Add(AmmoType.Bullets, 50);
-                case 2008: return ctx.Ammo.Add(AmmoType.Shells, 4);
-                case 2049: return ctx.Ammo.Add(AmmoType.Shells, 20);
-                case 2010: return ctx.Ammo.Add(AmmoType.Rockets, 1);
-                case 2046: return ctx.Ammo.Add(AmmoType.Rockets, 5);
-                case 2047: return ctx.Ammo.Add(AmmoType.Cells, 20);
-                case 17: return ctx.Ammo.Add(AmmoType.Cells, 100);
+                case 2006: return PickWeapon(ctx, WeaponId.Bfg9000, AmmoType.Cells, Ammo(ctx, Clips(40, dropped)));
+                case 2007: return ctx.Ammo.Add(AmmoType.Bullets, Ammo(ctx, Clips(10, dropped)));
+                case 2048: return ctx.Ammo.Add(AmmoType.Bullets, Ammo(ctx, 50));
+                case 2008: return ctx.Ammo.Add(AmmoType.Shells, Ammo(ctx, 4));
+                case 2049: return ctx.Ammo.Add(AmmoType.Shells, Ammo(ctx, 20));
+                case 2010: return ctx.Ammo.Add(AmmoType.Rockets, Ammo(ctx, 1));
+                case 2046: return ctx.Ammo.Add(AmmoType.Rockets, Ammo(ctx, 5));
+                case 2047: return ctx.Ammo.Add(AmmoType.Cells, Ammo(ctx, 20));
+                case 17: return ctx.Ammo.Add(AmmoType.Cells, Ammo(ctx, 100));
 
                 default: return false;
             }
@@ -80,6 +85,10 @@ namespace Doom.Game
         /// Placed items carry two clips (or one full clip of ammo); MF_DROPPED
         /// halves that (P_GiveWeapon dropped → P_GiveAmmo(…, 1); dropped clip → clipammo/2).
         static int Clips(int placed, bool dropped) => dropped ? placed / 2 : placed;
+
+        /// P_GiveAmmo's skill doubling, applied after the MF_DROPPED halving
+        /// (vanilla halves `num` in the caller and doubles inside P_GiveAmmo).
+        static int Ammo(PickupContext ctx, int amount) => SkillRules.AmmoAmount(ctx.Skill, amount);
 
         static bool PickWeapon(PickupContext ctx, WeaponId id, AmmoType ammo, int give)
         {

@@ -16,6 +16,10 @@ namespace Doom.MapBuild
         readonly int worldMask;
         readonly SoundSystem sound;
 
+        /// P_SpawnMapThing skill filter. Defaults to the port's fixed
+        /// Ultra-Violence; MapLoader sets the session's skill.
+        public Skill Skill { get; set; } = ThingSpawnRules.DefaultSkill;
+
         public ThingSpawner(SpriteCache cache, float worldScale, SoundSystem sound = null)
         {
             this.cache = cache;
@@ -50,7 +54,7 @@ namespace Doom.MapBuild
                 if (IsSpawnPoint(t.Type)) continue;
                 // P_SpawnMapThing: skill bit + MTF_NOTSINGLE. The WAD index stays
                 // the save identity, so filtered things are skipped, not renumbered.
-                if (!ThingSpawnRules.ShouldSpawnSinglePlayer(t.Flags)) continue;
+                if (!ThingSpawnRules.ShouldSpawnSinglePlayer(t.Flags, Skill)) continue;
                 if (!ThingTable.TryGet(t.Type, out var def)) continue;
                 bool isPickup = ItemRules.IsPickup(t.Type);
                 bool isEnemy = MonsterTable.TryGet(t.Type, out var monsterDef);

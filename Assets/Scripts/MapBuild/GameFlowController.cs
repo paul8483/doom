@@ -5,6 +5,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 using Doom.Game;
+using Doom.Things;
 using Doom.Wad;
 
 namespace Doom.MapBuild
@@ -212,13 +213,15 @@ namespace Doom.MapBuild
         }
 
         /// New Game from main/pause menu: clear session, start E1M1, reload scene.
-        public void StartNewGame()
+        public void StartNewGame() => StartNewGame(ThingSpawnRules.DefaultSkill);
+
+        public void StartNewGame(Skill skill)
         {
             var host = GameSessionHost.Ensure();
             host.ClearPendingRestore();
             host.Session.Clear();
             host.SetNextSpawnId(0);
-            host.Session.BeginNewGame("E1M1", CollectAvailableMaps());
+            host.Session.BeginNewGame("E1M1", CollectAvailableMaps(), skill);
             EnterLoading();
             SceneManager.LoadScene(PreviewSceneName, LoadSceneMode.Single);
         }
