@@ -5,8 +5,12 @@ using Doom.Graphics;
 
 namespace Doom.MapBuild.Rendering
 {
-    /// Cycles WAD flat/wall animation frames and mild fluid UV scroll in Enhanced.
-    /// Fluids cross-fade between frames; other animated textures hard-cut (vanilla).
+    /// Cycles WAD flat/wall animation frames in BOTH modes, the way
+    /// P_UpdateSpecials does every tic (hard cuts, 8 tics per frame, and a
+    /// surface placed on frame i of a sequence runs i frames ahead of its
+    /// neighbours — `basepic + (leveltime/speed + i) % numpics`). Enhanced
+    /// additionally cross-fades fluids on the Doom/Fluid shader with a mild UV
+    /// scroll; Classic keeps the native textures and the Unlit shader.
     /// Uses MaterialPropertyBlock so shared materials are not instanced per frame.
     public sealed class AnimatedSurfaceSystem : MonoBehaviour
     {
@@ -19,6 +23,10 @@ namespace Doom.MapBuild.Rendering
             public Texture2D[] Frames;
             public Texture2D Original;
             public string OriginalName;
+            /// Index of the surface's own texture inside the sequence: the
+            /// vanilla `i` term, so NUKAGE2 floors run one frame ahead of
+            /// NUKAGE1 floors instead of all pools flipping in lockstep.
+            public int StartOffset;
             public Shader OriginalShader;
             public int TicDuration;
             public bool IsFluid;
@@ -31,7 +39,8 @@ namespace Doom.MapBuild.Rendering
         TextureAnimationCatalog catalog;
         TextureCache textures;
         readonly List<Tracked> tracked = new List<Tracked>(128);
-        bool enabledForProfile;
+        /// Enhanced fluid treatment (cross-fade, scroll, Doom/Fluid shader).
+        bool enhancedFluids;
         float ticClock;
 
         static readonly int MainTexId = Shader.PropertyToID("_MainTex");
@@ -40,8 +49,43 @@ namespace Doom.MapBuild.Rendering
         static readonly int FrameBlendId = Shader.PropertyToID("_FrameBlend");
 
         public int TrackedCount => tracked.Count;
-        public bool IsProfileEnabled => enabledForProfile;
+        /// True while the Enhanced fluid profile (cross-fade / Doom/Fluid
+        /// shader) is on. Frame cycling itself runs in every mode — see
+        /// <see cref="IsAnimating"/>.
+        public bool IsProfileEnabled => enhancedFluids;
+        /// Frames cycle whenever the map has an animated surface; vanilla
+        /// P_UpdateSpecials never depends on a video option.
+        public bool IsAnimating => tracked.Count > 0;
         public TextureAnimationCatalog Catalog => catalog;
+        /// Level tics elapsed since Init (leveltime for the animation clock).
+        public int CurrentTics => Mathf.FloorToInt(ticClock);
+
+        /// P_UpdateSpecials: `basepic + (leveltime / speed + i) % numpics`.
+        public static int FrameIndex(int tics, int ticDuration, int startOffset, int frameCount)
+        {
+            if (frameCount <= 0) return 0;
+            int duration = Mathf.Max(1, ticDuration);
+            int idx = (tics / duration + startOffset) % frameCount;
+            if (idx < 0) idx += frameCount;
+            return idx;
+        }
+
+        /// Test seam: the frame name currently applied to tracked surface
+        /// <paramref name="index"/>, plus the texture it was built with.
+        public bool TryGetTrackedForTest(
+            int index, out Renderer renderer, out string originalName, out string currentFrameName)
+        {
+            renderer = null;
+            originalName = null;
+            currentFrameName = null;
+            if (index < 0 || index >= tracked.Count) return false;
+            var t = tracked[index];
+            renderer = t.Renderer;
+            originalName = t.OriginalName;
+            if (t.FrameNames != null && t.FrameNames.Length > 0 && t.LastIndex >= 0)
+                currentFrameName = t.FrameNames[t.LastIndex % t.FrameNames.Length];
+            return true;
+        }
 
         public void Init(TextureCache textureCache, TextureAnimationCatalog animationCatalog)
         {
@@ -71,10 +115,13 @@ namespace Doom.MapBuild.Rendering
 
                 var frameNames = new string[seq.Frames.Length];
                 var frames = new Texture2D[seq.Frames.Length];
+                int startOffset = 0;
                 for (int f = 0; f < seq.Frames.Length; f++)
                 {
                     frameNames[f] = seq.Frames[f];
                     frames[f] = textures.GetTexture(seq.Frames[f]);
+                    if (string.Equals(seq.Frames[f], main.name, System.StringComparison.OrdinalIgnoreCase))
+                        startOffset = f;
                 }
 
                 bool fluid = MaterialSurfaceClassifier.Classify(seq.BaseName, !seq.IsWall)
@@ -87,6 +134,7 @@ namespace Doom.MapBuild.Rendering
                     Frames = frames,
                     Original = main,
                     OriginalName = main.name,
+                    StartOffset = startOffset,
                     OriginalShader = r.sharedMaterial.shader,
                     TicDuration = Mathf.Max(1, seq.TicDuration),
                     IsFluid = fluid,
@@ -103,15 +151,13 @@ namespace Doom.MapBuild.Rendering
 
         public void ApplyProfile(GraphicsProfile profile)
         {
-            enabledForProfile = profile.Mode == GraphicsMode.Enhanced && profile.AnimatedFluids;
+            enhancedFluids = profile.Mode == GraphicsMode.Enhanced && profile.AnimatedFluids;
             ResolveFrames(profile.WorldTextureVariant);
-            if (!enabledForProfile)
-                RestoreOriginals();
-            else
-            {
+            if (enhancedFluids)
                 PromoteFluidShaders();
-                ApplyCurrentFrame();
-            }
+            else
+                RestoreShaders();
+            ApplyCurrentFrame();
         }
 
         void ResolveFrames(WorldTextureVariant variant)
@@ -149,40 +195,62 @@ namespace Doom.MapBuild.Rendering
             }
         }
 
+        /// Classic / fluids-off: back to the shader the surface was built with;
+        /// the frame cycle keeps running on it.
+        void RestoreShaders()
+        {
+            for (int i = 0; i < tracked.Count; i++)
+            {
+                var t = tracked[i];
+                if (t.Renderer == null || t.Renderer.sharedMaterial == null || t.OriginalShader == null)
+                    continue;
+                if (t.Renderer.sharedMaterial.shader != t.OriginalShader)
+                    t.Renderer.sharedMaterial.shader = t.OriginalShader;
+            }
+        }
+
         void Update()
         {
-            if (!enabledForProfile || tracked.Count == 0) return;
+            if (tracked.Count == 0) return;
             ticClock += Time.deltaTime * 35f;
             ApplyCurrentFrame();
         }
 
         void ApplyCurrentFrame()
         {
+            int tics = CurrentTics;
             for (int i = 0; i < tracked.Count; i++)
             {
                 var t = tracked[i];
                 if (t.Renderer == null || t.Frames == null || t.Frames.Length == 0)
                     continue;
 
-                float duration = t.TicDuration;
-                if (t.IsFluid) duration *= 1.35f;
-                duration = Mathf.Max(1f, duration);
-
-                float phase = ticClock / duration;
-                int idx = Mathf.FloorToInt(phase);
-                idx %= t.Frames.Length;
-                if (idx < 0) idx += t.Frames.Length;
-                float frac = phase - Mathf.Floor(phase);
+                bool blend = enhancedFluids && t.IsFluid && t.Frames.Length > 1;
+                int idx;
+                float frac = 0f;
+                if (blend)
+                {
+                    // Enhanced fluids: slower, continuous phase for the cross-fade.
+                    float duration = Mathf.Max(1f, t.TicDuration * 1.35f);
+                    float phase = ticClock / duration + t.StartOffset;
+                    idx = Mathf.FloorToInt(phase) % t.Frames.Length;
+                    if (idx < 0) idx += t.Frames.Length;
+                    frac = phase - Mathf.Floor(phase);
+                }
+                else
+                {
+                    idx = FrameIndex(tics, t.TicDuration, t.StartOffset, t.Frames.Length);
+                }
 
                 var tex = t.Frames[idx];
                 if (tex == null) continue;
-                if (!t.IsFluid && idx == t.LastIndex) continue;
+                if (!blend && idx == t.LastIndex) continue;
                 t.LastIndex = idx;
 
                 t.Renderer.GetPropertyBlock(t.Block);
                 t.Block.SetTexture(MainTexId, tex);
 
-                if (t.IsFluid && t.Frames.Length > 1)
+                if (blend)
                 {
                     int next = (idx + 1) % t.Frames.Length;
                     var nextTex = t.Frames[next] != null ? t.Frames[next] : tex;
