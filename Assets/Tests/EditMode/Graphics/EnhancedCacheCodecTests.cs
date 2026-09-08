@@ -275,5 +275,50 @@ namespace Doom.Graphics.Tests
             Assert.IsTrue(s);
             Assert.IsFalse(u);
         }
+    
+        [Test]
+        public void Index_scan_locates_every_payload_and_decodes_it_alone()
+        {
+            var hash = new byte[EnhancedCacheCodec.Sha256Length];
+            for (int i = 0; i < hash.Length; i++) hash[i] = (byte)(i * 7);
+            byte flags = EnhancedCacheCodec.PackLayerFlags(true, true, false, false);
+            var entries = new List<EnhancedCacheCodec.PackEntry>
+            {
+                Entry(EnhancedJobKind.Sprite, "A", flags, OkSprite()),
+                Entry(EnhancedJobKind.Hud, "BB", flags, OkHud()),
+                Entry(EnhancedJobKind.WorldAlbedo, "CCC", flags, OkAlbedo()),
+            };
+            byte[] bytes = EnhancedCacheCodec.Encode(hash, 3, entries);
+
+            using var ms = new System.IO.MemoryStream(bytes);
+            Assert.IsTrue(EnhancedCacheCodec.TryReadIndex(ms, hash, 3, out var index, out string error), error);
+            Assert.AreEqual(3, index.Count);
+            Assert.AreEqual(bytes.Length, ms.Position, "the scan ends exactly at the last payload");
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.AreEqual(entries[i].ItemId, index[i].ItemId);
+                Assert.AreEqual(entries[i].Kind, index[i].Kind);
+                var slice = new byte[index[i].PayloadLength];
+                System.Array.Copy(bytes, index[i].PayloadOffset, slice, 0, slice.Length);
+                Assert.IsTrue(EnhancedCacheCodec.TryDecodePayload(slice, index[i].Kind, out var result, out error), error);
+                Assert.AreEqual(entries[i].Kind, result.Kind);
+                if (result.Rgba != null)
+                    Assert.AreEqual(entries[i].Result.Rgba.Rgba, result.Rgba.Rgba);
+                else
+                    Assert.AreEqual(entries[i].Result.AlbedoMips.Count, result.AlbedoMips.Count);
+                Assert.AreEqual(slice, EnhancedCacheCodec.EncodePayload(entries[i].Result),
+                    "EncodePayload reproduces the stored payload bytes");
+            }
+
+            // Truncated inside the last payload: the whole index is rejected.
+            using var cut = new System.IO.MemoryStream(bytes, 0, bytes.Length - 3);
+            Assert.IsFalse(EnhancedCacheCodec.TryReadIndex(cut, hash, 3, out _, out error));
+            Assert.That(error, Does.Contain("truncated"));
+
+            // Wrong pipeline version is a header miss before any entry is read.
+            using var again = new System.IO.MemoryStream(bytes);
+            Assert.IsFalse(EnhancedCacheCodec.TryReadIndex(again, hash, 4, out _, out error));
+            Assert.That(error, Does.Contain("Pipeline"));
+        }
     }
 }

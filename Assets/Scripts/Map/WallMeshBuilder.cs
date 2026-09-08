@@ -33,9 +33,12 @@ namespace Doom.Map
             }
         }
 
+        /// <paramref name="sectorLines"/>: the sector's own linedefs (from a
+        /// <see cref="SectorLineIndex"/>) so a runtime rebuild does not scan
+        /// every linedef on the map; null walks them all (same output).
         public static IReadOnlyList<WallSection> BuildForSector(
             MapData map, int sectorIdx, ITextureSizeSource sizes, float worldScale = 1f,
-            ISectorHeights h = null)
+            ISectorHeights h = null, IReadOnlyList<int> sectorLines = null)
         {
             h ??= new StaticSectorHeights(map);
             var opaque = new Dictionary<string, Bucket>();
@@ -47,8 +50,11 @@ namespace Doom.Map
             int secFloor = h.FloorHeight(sectorIdx);
             int secCeil = h.CeilingHeight(sectorIdx);
 
-            for (int i = 0; i < map.LineDefs.Length; i++)
+            int lineCount = sectorLines != null ? sectorLines.Count : map.LineDefs.Length;
+            for (int k = 0; k < lineCount; k++)
             {
+                int i = sectorLines != null ? sectorLines[k] : k;
+                if (i < 0 || i >= map.LineDefs.Length) continue;
                 var ld = map.LineDefs[i];
                 if (!IsValidVertex(map, ld.V1) || !IsValidVertex(map, ld.V2)) continue;
 

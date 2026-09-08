@@ -24,6 +24,9 @@ namespace Doom.MapBuild
         private readonly ITextureSizeSource sizes;
         private readonly Transform[] sectorRoots;
         private readonly int[] lastFloor, lastCeil;
+        // Runtime wall rebuilds walk only the sector's own lines (was every
+        // linedef on the map per touched sector per height step).
+        private readonly SectorLineIndex lineIndex;
         // Resolved once (was a scene scan per rebuilt sector per height step).
         private RuntimeSectorLights lights;
 
@@ -40,6 +43,7 @@ namespace Doom.MapBuild
             this.map = map; this.polys = polys; this.heights = heights;
             this.worldScale = worldScale; this.textures = textures; this.sizes = sizes;
             this.sectorRoots = sectorRoots;
+            lineIndex = SectorLineIndex.Build(map);
             lastFloor = new int[map.Sectors.Length];
             lastCeil = new int[map.Sectors.Length];
             for (int s = 0; s < map.Sectors.Length; s++)
@@ -120,7 +124,7 @@ namespace Doom.MapBuild
                 SectorMeshes sm;
                 using (BuildWallsMarker.Auto())
                     sm = MapGeometryBuilder.RebuildSector(
-                        map, s, polys[s], heights, worldScale, sizes);
+                        map, s, polys[s], heights, worldScale, sizes, lineIndex.LinesOf(s));
                 using (ApplyWallsMarker.Auto())
                     MapLoader.RebuildSectorWalls(root, sm, textures, worldScale);
 

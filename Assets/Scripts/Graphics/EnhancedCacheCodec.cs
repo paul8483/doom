@@ -227,6 +227,186 @@ namespace Doom.Graphics
             }
         }
 
+        /// One entry of a pack's directory: where its payload bytes sit. The
+        /// pack format has no separate table — every entry is length-prefixed,
+        /// so a scan that skips payloads yields the index without decoding.
+        public readonly struct IndexEntry
+        {
+            public readonly EnhancedJobKind Kind;
+            public readonly string ItemId;
+            public readonly byte LayerFlags;
+            /// Offset of the payload bytes (after the length prefix).
+            public readonly long PayloadOffset;
+            public readonly int PayloadLength;
+
+            public IndexEntry(EnhancedJobKind kind, string itemId, byte layerFlags,
+                              long payloadOffset, int payloadLength)
+            {
+                Kind = kind; ItemId = itemId; LayerFlags = layerFlags;
+                PayloadOffset = payloadOffset; PayloadLength = payloadLength;
+            }
+        }
+
+        /// Validate the header and scan the directory WITHOUT decoding
+        /// payloads: the stream is left positioned after the last entry. A
+        /// truncated or malformed pack fails as a whole (no partial index).
+        public static bool TryReadIndex(
+            Stream stream, byte[] expectedWadHash, int expectedPipelineVersion,
+            out List<IndexEntry> index, out string error)
+        {
+            index = null;
+            error = null;
+            if (stream == null || !stream.CanSeek)
+            {
+                error = "Pack stream must be seekable.";
+                return false;
+            }
+            if (expectedWadHash == null || expectedWadHash.Length != Sha256Length)
+            {
+                error = "Expected WAD hash must be 32 bytes.";
+                return false;
+            }
+
+            try
+            {
+                stream.Position = 0;
+                using var r = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
+                if (stream.Length < 4 + 4 + Sha256Length + 4 + 4)
+                {
+                    error = "Pack truncated.";
+                    return false;
+                }
+                if (r.ReadUInt32() != Magic) { error = "Bad pack magic."; return false; }
+                if (r.ReadInt32() != FormatVersion) { error = "Unsupported pack format version."; return false; }
+                byte[] wadHash = r.ReadBytes(Sha256Length);
+                if (wadHash.Length != Sha256Length) { error = "Pack truncated in WAD hash."; return false; }
+                if (!BytesEqual(wadHash, expectedWadHash)) { error = "WAD hash mismatch."; return false; }
+                if (r.ReadInt32() != expectedPipelineVersion) { error = "Pipeline version mismatch."; return false; }
+                int count = r.ReadInt32();
+                if (count < 0 || count > 1_000_000) { error = "Invalid entry count."; return false; }
+
+                var list = new List<IndexEntry>(count);
+                for (int i = 0; i < count; i++)
+                {
+                    if (stream.Position >= stream.Length) { error = "Pack truncated in index."; return false; }
+                    int kindRaw = r.ReadInt32();
+                    if (kindRaw < 0 || kindRaw > (int)EnhancedJobKind.Hud) { error = "Invalid job kind."; return false; }
+                    byte layerFlags = r.ReadByte();
+                    if (!TryReadString(r, out string itemId, out error)) return false;
+                    int payloadLen = r.ReadInt32();
+                    if (payloadLen < 0 || payloadLen > 512 * 1024 * 1024) { error = "Invalid payload length."; return false; }
+                    long offset = stream.Position;
+                    if (offset + payloadLen > stream.Length) { error = "Pack truncated in payload."; return false; }
+                    stream.Position = offset + payloadLen;
+                    list.Add(new IndexEntry((EnhancedJobKind)kindRaw, itemId, layerFlags, offset, payloadLen));
+                }
+                index = list;
+                return true;
+            }
+            catch (EndOfStreamException) { error = "Pack truncated."; return false; }
+            catch (IOException e) { error = "Pack read failed: " + e.Message; return false; }
+        }
+
+        /// Decode one entry's payload bytes (as located by <see cref="TryReadIndex"/>).
+        public static bool TryDecodePayload(
+            byte[] payload, EnhancedJobKind kind, out EnhancedJobResult result, out string error)
+        {
+            result = null;
+            error = null;
+            if (payload == null) { error = "Payload is required."; return false; }
+            using var ms = new MemoryStream(payload, writable: false);
+            using var r = new BinaryReader(ms, Encoding.UTF8, leaveOpen: true);
+            return TryReadPayloadBody(r, kind, out result, out error);
+        }
+
+        /// The payload bytes of a result, exactly as the pack stores them after
+        /// the length prefix.
+        public static byte[] EncodePayload(EnhancedJobResult result)
+        {
+            if (result == null || !result.Success)
+                throw new ArgumentException("A successful result is required.", nameof(result));
+            using var payload = new MemoryStream();
+            using (var pw = new BinaryWriter(payload, Encoding.UTF8, leaveOpen: true))
+                WritePayloadBody(pw, result);
+            return payload.ToArray();
+        }
+
+        /// Pack header for <paramref name="count"/> entries (streaming writers).
+        public static void WriteHeader(BinaryWriter w, byte[] wadHash, int pipelineVersion, int count)
+        {
+            if (wadHash == null || wadHash.Length != Sha256Length)
+                throw new ArgumentException("WAD hash must be 32 bytes.", nameof(wadHash));
+            w.Write(Magic);
+            w.Write(FormatVersion);
+            w.Write(wadHash);
+            w.Write(pipelineVersion);
+            w.Write(count);
+        }
+
+        /// One entry's directory record; the caller follows it with the
+        /// length-prefixed payload (<see cref="EncodePayload"/> or a raw copy).
+        public static void WriteEntryHeader(BinaryWriter w, EnhancedJobKind kind, byte layerFlags, string itemId)
+        {
+            if (string.IsNullOrEmpty(itemId))
+                throw new ArgumentException("An item id is required.", nameof(itemId));
+            w.Write((int)kind);
+            w.Write(layerFlags);
+            WriteString(w, itemId);
+        }
+
+        static void WritePayloadBody(BinaryWriter pw, EnhancedJobResult result)
+        {
+            switch (result.Kind)
+            {
+                case EnhancedJobKind.WorldAlbedo:
+                    WriteMipChain(pw, result.AlbedoMips);
+                    break;
+                case EnhancedJobKind.WorldNormal:
+                    WriteMipChain(pw, result.NormalMips);
+                    break;
+                case EnhancedJobKind.Sprite:
+                case EnhancedJobKind.Hud:
+                    WriteImage(pw, result.Rgba);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(result));
+            }
+        }
+
+        static bool TryReadPayloadBody(
+            BinaryReader pr, EnhancedJobKind kind, out EnhancedJobResult result, out string error)
+        {
+            result = null;
+            error = null;
+            try
+            {
+                switch (kind)
+                {
+                    case EnhancedJobKind.WorldAlbedo:
+                        if (!TryReadMipChain(pr, out var albedo, out error)) return false;
+                        result = EnhancedJobResult.OkWorldAlbedo(albedo);
+                        return true;
+                    case EnhancedJobKind.WorldNormal:
+                        if (!TryReadMipChain(pr, out var normals, out error)) return false;
+                        result = EnhancedJobResult.OkWorldNormal(normals);
+                        return true;
+                    case EnhancedJobKind.Sprite:
+                    case EnhancedJobKind.Hud:
+                        if (!TryReadImage(pr, out var rgba, out error)) return false;
+                        result = EnhancedJobResult.OkRgba(kind, rgba);
+                        return true;
+                    default:
+                        error = "Invalid job kind.";
+                        return false;
+                }
+            }
+            catch (EndOfStreamException)
+            {
+                error = "Pack truncated in payload.";
+                return false;
+            }
+        }
+
         static void WriteResultPayload(BinaryWriter w, EnhancedJobResult result)
         {
             using var payload = new MemoryStream();

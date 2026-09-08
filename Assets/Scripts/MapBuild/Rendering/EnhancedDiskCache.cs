@@ -15,11 +15,25 @@ namespace Doom.MapBuild.Rendering
     /// warm: store → disk → compute. Pack path:
     /// <c>EnhancedCache/&lt;sha256&gt;-v&lt;pipeline&gt;.bin</c>. Errors are logged and
     /// treated as misses — never fatal.
+    ///
+    /// Memory model (2.2): the pack is never read whole. Binding scans the
+    /// directory into an OFFSET INDEX (key → payload offset/length); a hit
+    /// reads that one payload from the file and decodes it, keeping a small
+    /// LRU of recently decoded results. Publishes wait in a pending map until
+    /// a flush writes them; a flush copies every untouched payload from the
+    /// old pack as raw bytes and encodes only the pending ones, so neither
+    /// load nor flush ever holds more than one payload of pixels in managed
+    /// memory (it used to hold the whole decoded pack for the session and a
+    /// second copy of the file on load).
     public sealed class EnhancedDiskCache
     {
         public const string FolderName = "EnhancedCache";
         public const string FileExtension = ".bin";
         public const string TempExtension = ".bin.tmp";
+
+        /// Decoded results kept after a disk read (hot-switch re-reads the
+        /// same names); everything past this many falls back to the file.
+        public const int DecodedLruCapacity = 64;
 
         public static EnhancedDiskCache Instance { get; } = new EnhancedDiskCache();
 
@@ -31,8 +45,20 @@ namespace Doom.MapBuild.Rendering
             true;
 #endif
 
-        readonly ConcurrentDictionary<DiskKey, EnhancedJobResult> entries =
+        /// Directory of the pack on disk: where each key's payload lives.
+        readonly ConcurrentDictionary<DiskKey, EnhancedCacheCodec.IndexEntry> index =
+            new ConcurrentDictionary<DiskKey, EnhancedCacheCodec.IndexEntry>();
+
+        /// Published this session, not yet written to the pack.
+        readonly ConcurrentDictionary<DiskKey, EnhancedJobResult> pending =
             new ConcurrentDictionary<DiskKey, EnhancedJobResult>();
+
+        /// Recently decoded disk hits (bounded).
+        readonly Dictionary<DiskKey, LinkedListNode<KeyValuePair<DiskKey, EnhancedJobResult>>> lru =
+            new Dictionary<DiskKey, LinkedListNode<KeyValuePair<DiskKey, EnhancedJobResult>>>();
+        readonly LinkedList<KeyValuePair<DiskKey, EnhancedJobResult>> lruOrder =
+            new LinkedList<KeyValuePair<DiskKey, EnhancedJobResult>>();
+        readonly object lruLock = new object();
 
         /// Guards flush task management only — never held during encode / IO,
         /// so the main thread can always schedule without blocking on a write.
@@ -40,6 +66,11 @@ namespace Doom.MapBuild.Rendering
 
         /// Serializes actual pack writes (background worker vs FlushBlocking).
         readonly object writeLock = new object();
+
+        /// Serializes reads of the pack file (hits come from worker threads too)
+        /// and protects the reader handle across a flush's file replacement.
+        readonly object readLock = new object();
+        FileStream reader;
 
         byte[] wadHash;
         string packPath;
@@ -58,7 +89,30 @@ namespace Doom.MapBuild.Rendering
         /// Player builds default on; Editor/PlayMode default off (CI cleanliness).
         public static bool Enabled => enabled;
 
-        public int Count => entries.Count;
+        /// Keys the cache can serve: on disk plus pending publishes.
+        public int Count
+        {
+            get
+            {
+                int n = index.Count;
+                foreach (var kv in pending)
+                    if (!index.ContainsKey(kv.Key)) n++;
+                return n;
+            }
+        }
+
+        /// Test seam: decoded results held in managed memory right now
+        /// (pending publishes + the LRU), NOT the pack's directory.
+        public int HeldResultCount
+        {
+            get
+            {
+                lock (lruLock) return pending.Count + lru.Count;
+            }
+        }
+
+        /// Test seam: entries known from the pack file itself.
+        public int IndexCount => index.Count;
 
         public bool IsLoaded => loaded;
 
@@ -187,14 +241,23 @@ namespace Doom.MapBuild.Rendering
                 return false;
 
             var key = new DiskKey(kind, itemId, ToFlags(layers));
-            if (entries.TryGetValue(key, out result) && result != null && result.Success)
+            if (pending.TryGetValue(key, out result) && result != null && result.Success)
                 return true;
+
+            if (TryGetFromLru(key, out result))
+                return true;
+
+            if (index.TryGetValue(key, out var entry) && TryReadEntry(entry, out result))
+            {
+                Remember(key, result);
+                return true;
+            }
 
             result = null;
             return false;
         }
 
-        /// Publish a successful CPU result into the in-memory index and mark dirty.
+        /// Publish a successful CPU result into the pending set and mark dirty.
         public void Publish(
             EnhancedJobKind kind,
             string itemId,
@@ -209,7 +272,8 @@ namespace Doom.MapBuild.Rendering
                 return;
 
             var key = new DiskKey(kind, itemId, ToFlags(layers));
-            entries[key] = result;
+            pending[key] = result;
+            Forget(key);
             dirty = true;
         }
 
@@ -251,11 +315,11 @@ namespace Doom.MapBuild.Rendering
             if (!enabled || wadHash == null || string.IsNullOrEmpty(packPath))
                 return;
 
-            Task pending;
-            lock (ioLock) pending = flushTask;
-            if (pending != null)
+            Task pendingTask;
+            lock (ioLock) pendingTask = flushTask;
+            if (pendingTask != null)
             {
-                try { pending.Wait(); }
+                try { pendingTask.Wait(); }
                 catch { /* flush logged its own failure */ }
             }
 
@@ -276,7 +340,14 @@ namespace Doom.MapBuild.Rendering
 
         void ClearSession()
         {
-            entries.Clear();
+            index.Clear();
+            pending.Clear();
+            lock (lruLock)
+            {
+                lru.Clear();
+                lruOrder.Clear();
+            }
+            CloseReader();
             wadHash = null;
             packPath = null;
             boundWadPath = null;
@@ -293,6 +364,114 @@ namespace Doom.MapBuild.Rendering
             }
         }
 
+        // ── reads ───────────────────────────────────────────────────────────
+
+        bool TryReadEntry(EnhancedCacheCodec.IndexEntry entry, out EnhancedJobResult result)
+        {
+            result = null;
+            byte[] payload;
+            try
+            {
+                lock (readLock)
+                {
+                    var fs = OpenReader();
+                    if (fs == null) return false;
+                    fs.Position = entry.PayloadOffset;
+                    payload = new byte[entry.PayloadLength];
+                    int read = 0;
+                    while (read < payload.Length)
+                    {
+                        int n = fs.Read(payload, read, payload.Length - read);
+                        if (n <= 0) return false;
+                        read += n;
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"EnhancedDiskCache: read failed: {e.Message}");
+                return false;
+            }
+
+            if (!EnhancedCacheCodec.TryDecodePayload(payload, entry.Kind, out result, out string error))
+            {
+                Debug.LogWarning($"EnhancedDiskCache: bad payload for {entry.ItemId} ({error}); miss.");
+                result = null;
+                return false;
+            }
+            return result != null && result.Success;
+        }
+
+        /// Caller holds readLock.
+        FileStream OpenReader()
+        {
+            if (reader != null) return reader;
+            if (string.IsNullOrEmpty(packPath) || !File.Exists(packPath)) return null;
+            reader = new FileStream(
+                packPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                bufferSize: 1 << 16, options: FileOptions.RandomAccess);
+            return reader;
+        }
+
+        void CloseReader()
+        {
+            lock (readLock)
+            {
+                reader?.Dispose();
+                reader = null;
+            }
+        }
+
+        bool TryGetFromLru(DiskKey key, out EnhancedJobResult result)
+        {
+            lock (lruLock)
+            {
+                if (lru.TryGetValue(key, out var node))
+                {
+                    lruOrder.Remove(node);
+                    lruOrder.AddFirst(node);
+                    result = node.Value.Value;
+                    return true;
+                }
+            }
+            result = null;
+            return false;
+        }
+
+        void Remember(DiskKey key, EnhancedJobResult result)
+        {
+            lock (lruLock)
+            {
+                if (lru.TryGetValue(key, out var existing))
+                {
+                    lruOrder.Remove(existing);
+                    lru.Remove(key);
+                }
+                var node = lruOrder.AddFirst(new KeyValuePair<DiskKey, EnhancedJobResult>(key, result));
+                lru[key] = node;
+                while (lru.Count > DecodedLruCapacity)
+                {
+                    var last = lruOrder.Last;
+                    lruOrder.RemoveLast();
+                    lru.Remove(last.Value.Key);
+                }
+            }
+        }
+
+        void Forget(DiskKey key)
+        {
+            lock (lruLock)
+            {
+                if (lru.TryGetValue(key, out var node))
+                {
+                    lruOrder.Remove(node);
+                    lru.Remove(key);
+                }
+            }
+        }
+
+        // ── load ────────────────────────────────────────────────────────────
+
         void LoadPackSafe()
         {
             try
@@ -305,10 +484,17 @@ namespace Doom.MapBuild.Rendering
                     return;
                 }
 
-                byte[] data;
+                List<EnhancedCacheCodec.IndexEntry> scanned;
+                string error;
+                bool ok;
                 try
                 {
-                    data = File.ReadAllBytes(packPath);
+                    using var fs = new FileStream(
+                        packPath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                        bufferSize: 1 << 16, options: FileOptions.SequentialScan);
+                    packFileBytes = fs.Length;
+                    ok = EnhancedCacheCodec.TryReadIndex(
+                        fs, wadHash, EnhancedPipelineVersion.Value, out scanned, out error);
                 }
                 catch (Exception e)
                 {
@@ -318,23 +504,20 @@ namespace Doom.MapBuild.Rendering
                     return;
                 }
 
-                packFileBytes = data.LongLength;
-                if (!EnhancedCacheCodec.TryDecode(
-                        data, wadHash, EnhancedPipelineVersion.Value,
-                        out var packEntries, out string error))
+                if (!ok)
                 {
                     Debug.LogWarning(
                         $"EnhancedDiskCache: ignoring pack ({error}); will recompute.");
                     TryDeleteCorruptPack();
+                    packFileBytes = 0;
                     loaded = true;
                     return;
                 }
 
-                for (int i = 0; i < packEntries.Count; i++)
+                for (int i = 0; i < scanned.Count; i++)
                 {
-                    var e = packEntries[i];
-                    var key = new DiskKey(e.Kind, e.ItemId, e.LayerFlags);
-                    entries[key] = e.Result;
+                    var e = scanned[i];
+                    index[new DiskKey(e.Kind, e.ItemId, e.LayerFlags)] = e;
                 }
 
                 loaded = true;
@@ -346,6 +529,8 @@ namespace Doom.MapBuild.Rendering
                 loaded = true;
             }
         }
+
+        // ── flush ───────────────────────────────────────────────────────────
 
         /// Background flush loop: claims dirty data, writes, and repeats until
         /// no publishes landed during the write. Exits on a failed write so a
@@ -375,9 +560,11 @@ namespace Doom.MapBuild.Rendering
             }
         }
 
-        /// One snapshot → temp file → atomic replace. Streams the encode so the
-        /// pack never needs a full second copy in memory. Returns false on any
-        /// IO failure (logged, never thrown).
+        /// Snapshot of pending + every untouched pack entry → temp file →
+        /// atomic replace. Old payloads are copied as raw bytes straight from
+        /// the old pack (never decoded), pending ones are encoded; the index is
+        /// rebuilt from the new layout and the flushed pending results are
+        /// dropped from memory. Returns false on any IO failure (logged).
         bool FlushOnce()
         {
             lock (writeLock)
@@ -389,38 +576,98 @@ namespace Doom.MapBuild.Rendering
 
                 try
                 {
-                    var list = new List<EnhancedCacheCodec.PackEntry>(entries.Count);
-                    foreach (var kv in entries)
-                    {
-                        if (kv.Value == null || !kv.Value.Success) continue;
-                        list.Add(new EnhancedCacheCodec.PackEntry
-                        {
-                            Kind = kv.Key.Kind,
-                            ItemId = kv.Key.ItemId,
-                            LayerFlags = kv.Key.LayerFlags,
-                            Result = kv.Value,
-                        });
-                    }
+                    // Snapshot what this flush will write.
+                    var toEncode = new List<KeyValuePair<DiskKey, EnhancedJobResult>>();
+                    foreach (var kv in pending)
+                        if (kv.Value != null && kv.Value.Success)
+                            toEncode.Add(kv);
+                    var toCopy = new List<KeyValuePair<DiskKey, EnhancedCacheCodec.IndexEntry>>();
+                    foreach (var kv in index)
+                        if (!pending.ContainsKey(kv.Key))
+                            toCopy.Add(kv);
 
                     string root = Path.GetDirectoryName(path);
                     if (!string.IsNullOrEmpty(root) && !Directory.Exists(root))
                         Directory.CreateDirectory(root);
 
                     string tempPath = path + ".tmp";
+                    var newIndex = new Dictionary<DiskKey, EnhancedCacheCodec.IndexEntry>(
+                        toCopy.Count + toEncode.Count);
                     try
                     {
                         long written;
-                        using (var fs = new FileStream(
-                            tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
-                            bufferSize: 1 << 16, options: FileOptions.None))
+                        lock (readLock)
                         {
-                            EnhancedCacheCodec.EncodeTo(
-                                fs, hash, EnhancedPipelineVersion.Value, list);
-                            fs.Flush(flushToDisk: true);
-                            written = fs.Length;
+                            using (var fs = new FileStream(
+                                tempPath, FileMode.Create, FileAccess.Write, FileShare.None,
+                                bufferSize: 1 << 16, options: FileOptions.None))
+                            using (var w = new BinaryWriter(fs, Encoding.UTF8, leaveOpen: true))
+                            {
+                                EnhancedCacheCodec.WriteHeader(
+                                    w, hash, EnhancedPipelineVersion.Value, toCopy.Count + toEncode.Count);
+
+                                if (toCopy.Count > 0)
+                                {
+                                    var old = OpenReader();
+                                    if (old == null)
+                                        throw new IOException("pack vanished under an index that references it");
+                                    var buffer = new byte[1 << 16];
+                                    foreach (var kv in toCopy)
+                                    {
+                                        var e = kv.Value;
+                                        EnhancedCacheCodec.WriteEntryHeader(w, e.Kind, e.LayerFlags, e.ItemId);
+                                        w.Write(e.PayloadLength);
+                                        w.Flush();
+                                        long offset = fs.Position;
+                                        old.Position = e.PayloadOffset;
+                                        int left = e.PayloadLength;
+                                        while (left > 0)
+                                        {
+                                            int n = old.Read(buffer, 0, Math.Min(buffer.Length, left));
+                                            if (n <= 0)
+                                                throw new IOException("pack truncated while copying " + e.ItemId);
+                                            fs.Write(buffer, 0, n);
+                                            left -= n;
+                                        }
+                                        newIndex[kv.Key] = new EnhancedCacheCodec.IndexEntry(
+                                            e.Kind, e.ItemId, e.LayerFlags, offset, e.PayloadLength);
+                                    }
+                                }
+
+                                foreach (var kv in toEncode)
+                                {
+                                    byte[] payload = EnhancedCacheCodec.EncodePayload(kv.Value);
+                                    EnhancedCacheCodec.WriteEntryHeader(
+                                        w, kv.Key.Kind, kv.Key.LayerFlags, kv.Key.ItemId);
+                                    w.Write(payload.Length);
+                                    w.Flush();
+                                    long offset = fs.Position;
+                                    fs.Write(payload, 0, payload.Length);
+                                    newIndex[kv.Key] = new EnhancedCacheCodec.IndexEntry(
+                                        kv.Key.Kind, kv.Key.ItemId, kv.Key.LayerFlags, offset, payload.Length);
+                                }
+
+                                w.Flush();
+                                fs.Flush(flushToDisk: true);
+                                written = fs.Length;
+                            }
+
+                            // The reader must let go of the old file before it is replaced.
+                            reader?.Dispose();
+                            reader = null;
+                            ReplaceFile(tempPath, path);
+
+                            foreach (var kv in newIndex)
+                                index[kv.Key] = kv.Value;
+                            foreach (var kv in toEncode)
+                            {
+                                // Drop only what this flush wrote; a newer publish
+                                // for the same key stays pending for the next pass.
+                                if (pending.TryGetValue(kv.Key, out var current) && ReferenceEquals(current, kv.Value))
+                                    pending.TryRemove(kv.Key, out _);
+                            }
                         }
 
-                        ReplaceFile(tempPath, path);
                         packFileBytes = written;
                         return true;
                     }
@@ -484,6 +731,7 @@ namespace Doom.MapBuild.Rendering
         {
             try
             {
+                CloseReader();
                 if (!string.IsNullOrEmpty(packPath) && File.Exists(packPath))
                     File.Delete(packPath);
             }

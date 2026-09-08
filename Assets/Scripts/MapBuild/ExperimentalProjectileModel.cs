@@ -17,7 +17,7 @@ namespace Doom.MapBuild
     /// monsters' xdeath gibs already use. Gameplay, collision and the save
     /// snapshot stay on the projectile root; Classic keeps
     /// the billboard.
-    public sealed class ExperimentalProjectileModel : MonoBehaviour
+    public sealed class ExperimentalProjectileModel : EnhancedPresentationModel
     {
         const string ResourceRoot = "ExperimentalProjectiles/";
         /// Slow tumble so the baked per-voxel colour variants drift across the
@@ -29,18 +29,16 @@ namespace Doom.MapBuild
         /// MonsterDef.MissileSprite the billboard uses.
         static readonly HashSet<string> Routed = new HashSet<string> { "BAL1" };
 
-        SpriteBillboard billboard;
-        MeshRenderer billboardRenderer;
         Transform pivot;
         Texture2D[] frameProfiles;
         Material material;
 
         int currentFrame;
         bool reverted;
-        bool lastUseMesh;
-        bool settingsControllerSeen;
 
-        public bool HasModel => pivot != null;
+        public override bool HasModel => pivot != null;
+        protected override bool AnimatedPresentation => true;
+        protected override bool PresentationLocked => reverted;
         public bool ModelVisible => HasModel && pivot.gameObject.activeSelf;
         public int CurrentFrameForTest => currentFrame;
         public bool RevertedForTest => reverted;
@@ -151,7 +149,7 @@ namespace Doom.MapBuild
 
             pivot = pivotGo.transform;
             currentFrame = 0;
-            SettingsController.SettingsApplied += OnSettingsApplied;
+            SubscribePresentation();
             RefreshVisibility(force: true);
         }
 
@@ -188,78 +186,25 @@ namespace Doom.MapBuild
 
         // -- Presentation cascade (same shape as the monster/pickup models) --
 
-        void OnSettingsApplied(GameSettingsData _) => RefreshVisibility(force: true);
-
         void Update()
         {
-            bool hasSettings = SettingsController.Instance != null;
-            if (!hasSettings || !settingsControllerSeen)
-            {
-                settingsControllerSeen = hasSettings;
-                RefreshVisibility(force: false);
-            }
+            PollSettingsController();
             if (ModelVisible)
                 pivot.Rotate(SpinAxis.normalized,
                              SpinDegreesPerSecond * Time.deltaTime,
                              Space.Self);
         }
 
-        void RefreshVisibility(bool force)
+        protected override void OnApplyPresentation(bool useMesh)
         {
-            if (reverted) return;
-            bool useMesh = ResolveUseMesh();
-            if (!force && useMesh == lastUseMesh) return;
-            ApplyPresentation(useMesh);
-        }
-
-        bool ResolveUseMesh()
-        {
-            GraphicsMode mode;
-            if (SettingsController.Instance != null)
-            {
-                mode = SettingsController.Instance.Current.GraphicsMode;
-            }
-            else if (GraphicsModeController.Instance != null)
-            {
-                mode = GraphicsModeController.Instance.Current;
-            }
-            else
-            {
-                return false;
-            }
-
-            return ObjectPresentationResolver.Resolve(
-                       mode,
-                       hasMesh: HasModel,
-                       hasDisplayRedraw: false,
-                       isAnimated: true) == ObjectPresentation.Mesh;
-        }
-
-        void ApplyPresentation(bool useMesh)
-        {
-            lastUseMesh = useMesh;
-            // Undo the billboard's camera-facing yaw on the shared root (see
-            // ExperimentalPickupModel.ApplyPresentation).
-            if (useMesh)
-                transform.rotation = Quaternion.identity;
             if (pivot != null)
                 pivot.gameObject.SetActive(useMesh);
-            if (billboardRenderer != null)
-                billboardRenderer.enabled = !useMesh;
-            if (billboard != null)
-                billboard.enabled = !useMesh;
+            PresentBillboard(useMesh, resetRootYaw: true);
         }
 
-        /// Test seam: force mesh on/off without going through settings.
-        public void SetEnhancedForTest(bool enhanced)
+        protected override void OnDestroy()
         {
-            if (reverted) return;
-            ApplyPresentation(enhanced);
-        }
-
-        void OnDestroy()
-        {
-            SettingsController.SettingsApplied -= OnSettingsApplied;
+            base.OnDestroy();
             if (material != null) Destroy(material);
         }
     }

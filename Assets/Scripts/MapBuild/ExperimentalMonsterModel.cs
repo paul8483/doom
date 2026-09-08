@@ -13,7 +13,7 @@ namespace Doom.MapBuild
     /// billboard permanently (barrel BEXP pattern). Gibs (XDEATH) always
     /// revert. Gameplay, collision and save identity stay on the original
     /// thing root; Classic keeps the sprite billboard.
-    public sealed class ExperimentalMonsterModel : MonoBehaviour
+    public sealed class ExperimentalMonsterModel : EnhancedPresentationModel
     {
         const string ResourceRoot = "ExperimentalMonsters/";
         const float PoseInterpRate = 35f;
@@ -261,8 +261,6 @@ namespace Doom.MapBuild
         }
 
         MonsterModelSet set;
-        SpriteBillboard billboard;
-        MeshRenderer billboardRenderer;
         Transform yawPivot;
         GameObject[] framePrefabs;
         Texture2D[] frameEmission;
@@ -274,12 +272,9 @@ namespace Doom.MapBuild
         /// MF_SHADOW thing (58): frame meshes take the translucent ghost
         /// shader instead of the opaque unlit one.
         bool spectre;
-        readonly List<Material> ownedMaterials = new List<Material>();
 
         int currentFrame;
         bool reverted;
-        bool lastUseMesh;
-        bool settingsControllerSeen;
         // XDEATH: the gib ANIMATION rides the billboard (a spray of loose
         // pixels has no body to model), then the lasting gib-corpse frame
         // swaps in its own mesh. gibInterlude spans the animation.
@@ -309,7 +304,10 @@ namespace Doom.MapBuild
         float prevAngleDeg, currAngleDeg;
         float poseAlpha = 1f;
 
-        public bool HasModel => yawPivot != null;
+        public override bool HasModel => yawPivot != null;
+        protected override bool AnimatedPresentation => true;
+        protected override bool PresentationLocked => reverted;
+        protected override bool MeshAllowed => !gibInterlude;
         public bool ModelVisible => HasModel && yawPivot.gameObject.activeSelf;
         public int CurrentFrameForTest => currentFrame;
         public bool RevertedForTest => reverted;
@@ -423,7 +421,7 @@ namespace Doom.MapBuild
                 billboard != null ? billboard.DoomAngleDegrees : 0f;
             poseSeeded = true;
 
-            SettingsController.SettingsApplied += OnSettingsApplied;
+            SubscribePresentation();
             RefreshVisibility(force: true);
         }
 
@@ -776,14 +774,9 @@ namespace Doom.MapBuild
 
         // ── Presentation cascade (same shape as ExperimentalPickupModel) ─────
 
-        void OnSettingsApplied(GameSettingsData _) => RefreshVisibility(force: true);
-
         void Update()
         {
-            bool hasSettings = SettingsController.Instance != null;
-            if (hasSettings && settingsControllerSeen) return;
-            settingsControllerSeen = hasSettings;
-            RefreshVisibility(force: false);
+            PollSettingsController();
         }
 
         void LateUpdate()
@@ -903,41 +896,8 @@ namespace Doom.MapBuild
         public bool XdeathCorpseShownForTest => xdeathShown;
         public bool GibInterludeForTest => gibInterlude;
 
-        void RefreshVisibility(bool force)
+        protected override void OnApplyPresentation(bool useMesh)
         {
-            if (reverted) return;
-
-            bool useMesh = ResolveUseMesh() && !gibInterlude;
-            if (!force && useMesh == lastUseMesh) return;
-            ApplyPresentation(useMesh);
-        }
-
-        bool ResolveUseMesh()
-        {
-            GraphicsMode mode;
-            if (SettingsController.Instance != null)
-            {
-                mode = SettingsController.Instance.Current.GraphicsMode;
-            }
-            else if (GraphicsModeController.Instance != null)
-            {
-                mode = GraphicsModeController.Instance.Current;
-            }
-            else
-            {
-                return false;
-            }
-
-            return ObjectPresentationResolver.Resolve(
-                       mode,
-                       hasMesh: HasModel,
-                       hasDisplayRedraw: false,
-                       isAnimated: true) == ObjectPresentation.Mesh;
-        }
-
-        void ApplyPresentation(bool useMesh)
-        {
-            lastUseMesh = useMesh;
             if (yawPivot != null)
             {
                 if (useMesh && !EnsureVisibleFrames())
@@ -953,10 +913,8 @@ namespace Doom.MapBuild
                 if (xdeathInstance != null)
                     xdeathInstance.SetActive(useMesh && xdeathShown);
             }
-            if (billboardRenderer != null)
-                billboardRenderer.enabled = !useMesh;
-            if (billboard != null)
-                billboard.enabled = !useMesh;
+            // The monster yaws its own pivot; the root's facing is left alone.
+            PresentBillboard(useMesh, resetRootYaw: false);
         }
 
         /// Test seam: the xdeath gib-corpse declaration of a routed sprite.
@@ -1031,19 +989,5 @@ namespace Doom.MapBuild
         }
 
         /// Test seam: force mesh on/off without going through settings.
-        public void SetEnhancedForTest(bool enhanced)
-        {
-            if (reverted) return;
-            ApplyPresentation(enhanced);
-        }
-
-        void OnDestroy()
-        {
-            SettingsController.SettingsApplied -= OnSettingsApplied;
-            for (int i = 0; i < ownedMaterials.Count; i++)
-                if (ownedMaterials[i] != null)
-                    Destroy(ownedMaterials[i]);
-            ownedMaterials.Clear();
-        }
     }
 }

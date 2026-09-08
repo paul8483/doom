@@ -20,7 +20,7 @@ namespace Doom.MapBuild
     ///
     /// Gameplay, collision and save identity stay on the original thing root:
     /// this component only swaps what is visible.
-    public sealed class ExperimentalTorchModel : MonoBehaviour
+    public sealed class ExperimentalTorchModel : EnhancedPresentationModel
     {
         const string ResourceRoot = "ExperimentalTorches/";
         const string ShaderResource = ResourceRoot + "DoomExperimentalTorch";
@@ -36,18 +36,14 @@ namespace Doom.MapBuild
             { 55, "SMBT" }, { 56, "SMGT" }, { 57, "SMRT" },
         };
 
-        SpriteBillboard billboard;
-        MeshRenderer billboardRenderer;
         Transform modelRoot;
         GameObject[] flameFrames;
-        readonly List<Material> ownedMaterials = new List<Material>();
         int currentFrame = -1;
         int testTic = -1;
-        bool lastUseMesh;
-        bool settingsControllerSeen;
         bool usesTrellisStand;
 
-        public bool HasModel => modelRoot != null;
+        public override bool HasModel => modelRoot != null;
+        protected override bool AnimatedPresentation => true;
         public bool ModelVisible => HasModel && modelRoot.gameObject.activeSelf;
         public int CurrentFrameForTest => currentFrame;
         public Transform ModelRootForTest => modelRoot;
@@ -184,7 +180,7 @@ namespace Doom.MapBuild
             }
 
             ApplyFrame(FrameForTic(CurrentTic()));
-            SettingsController.SettingsApplied += OnSettingsApplied;
+            SubscribePresentation();
             RefreshVisibility(force: true);
         }
 
@@ -339,74 +335,19 @@ namespace Doom.MapBuild
 
         // -- Presentation cascade (same shape as the pickup/projectile models) --
 
-        void OnSettingsApplied(GameSettingsData _) => RefreshVisibility(force: true);
-
         void Update()
         {
             if (ModelVisible)
                 ApplyFrame(FrameForTic(CurrentTic()));
 
-            bool hasSettings = SettingsController.Instance != null;
-            if (hasSettings && settingsControllerSeen) return;
-            settingsControllerSeen = hasSettings;
-            RefreshVisibility(force: false);
+            PollSettingsController();
         }
 
-        void RefreshVisibility(bool force)
+        protected override void OnApplyPresentation(bool useMesh)
         {
-            bool useMesh = ResolveUseMesh();
-            if (!force && useMesh == lastUseMesh) return;
-            ApplyPresentation(useMesh);
-        }
-
-        bool ResolveUseMesh()
-        {
-            GraphicsMode mode;
-            if (SettingsController.Instance != null)
-            {
-                mode = SettingsController.Instance.Current.GraphicsMode;
-            }
-            else if (GraphicsModeController.Instance != null)
-            {
-                mode = GraphicsModeController.Instance.Current;
-            }
-            else
-            {
-                return false;
-            }
-
-            return ObjectPresentationResolver.Resolve(
-                       mode,
-                       hasMesh: HasModel,
-                       hasDisplayRedraw: false,
-                       isAnimated: true) == ObjectPresentation.Mesh;
-        }
-
-        void ApplyPresentation(bool useMesh)
-        {
-            lastUseMesh = useMesh;
-            // Undo the billboard's camera-facing yaw on the shared root (see
-            // ExperimentalPickupModel.ApplyPresentation).
-            if (useMesh)
-                transform.rotation = Quaternion.identity;
             if (modelRoot != null)
                 modelRoot.gameObject.SetActive(useMesh);
-            if (billboardRenderer != null)
-                billboardRenderer.enabled = !useMesh;
-            if (billboard != null)
-                billboard.enabled = !useMesh;
-        }
-
-        /// Test seam: force mesh on/off without going through settings.
-        public void SetEnhancedForTest(bool enhanced) => ApplyPresentation(enhanced);
-
-        void OnDestroy()
-        {
-            SettingsController.SettingsApplied -= OnSettingsApplied;
-            for (int i = 0; i < ownedMaterials.Count; i++)
-                if (ownedMaterials[i] != null)
-                    Destroy(ownedMaterials[i]);
-            ownedMaterials.Clear();
+            PresentBillboard(useMesh, resetRootYaw: true);
         }
     }
 }

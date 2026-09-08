@@ -10,18 +10,13 @@ namespace Doom.MapBuild
     /// decorations, exploding barrels). Gameplay/collision remain on the
     /// original root; Enhanced swaps only the visible billboard for a textured
     /// 3D model from Resources.
-    public sealed class ExperimentalPickupModel : MonoBehaviour
+    public sealed class ExperimentalPickupModel : EnhancedPresentationModel
     {
         const string ResourceRoot = "ExperimentalPickups/";
 
-        SpriteBillboard billboard;
-        MeshRenderer billboardRenderer;
         GameObject modelRoot;
         Renderer[] modelRenderers;
-        readonly List<Material> ownedMaterials = new List<Material>();
-        bool lastUseMesh;
         bool lockedToBillboard;
-        bool settingsControllerSeen;
         bool gemBlink;
         PickupAnimation blinkAnimation;
         int brightFrame;
@@ -36,7 +31,9 @@ namespace Doom.MapBuild
 
         public bool SpinsForTest => spinYaw;
 
-        public bool HasModel => modelRoot != null;
+        public override bool HasModel => modelRoot != null;
+        protected override bool AnimatedPresentation => false;
+        protected override bool PresentationLocked => lockedToBillboard;
         public bool ModelVisible => HasModel && modelRoot.activeSelf;
         /// Set for corpse decorations: enables the sector footprint clamp.
         float footprintWorldScale;
@@ -66,12 +63,11 @@ namespace Doom.MapBuild
                 corpse.Init(
                     corpseResource,
                     Mathf.Max(0.01f, corpseSizePx * worldScale),
-                    useUnlit: true,
                     emissionStrength: 0f,
                     pulseMaskResource: corpseMask,
                     enableGemBlink: true, // no animation => parked bright
-                    pulseStrength: 1.2f,
-                    pulseSpeed: 8f,
+                    sinePulseStrength: 1.2f,
+                    sinePulseSpeed: 8f,
                     sourceBillboard: billboard);
                 return corpse.HasModel ? corpse : null;
             }
@@ -86,10 +82,9 @@ namespace Doom.MapBuild
             // the (shorter) mobjinfo collision height — TRE2's patch is 124 px
             // tall vs a 64-unit collision box, which dwarfed the 3D tree.
             float heightUnits = SpriteHeightPx(doomedNum, def.Height);
-            // TRELLIS textures contain their own baked presentation. The
-            // Resources-loaded shader keeps them readable in dark sectors and
-            // avoids standalone stripping that affected the original Lit pass.
-            bool useUnlit = true;
+            // TRELLIS textures contain their own baked presentation; the
+            // Resources-loaded unlit shader keeps them readable in dark
+            // sectors (the URP Lit pass was stripped in standalone and is gone).
             // 2014 used a global 0.65 boost on the old voxel mesh; the
             // regenerated flask (2026-08-21) has real dark iron straps, so the
             // glow moved to a glass-only emission mask below.
@@ -134,9 +129,11 @@ namespace Doom.MapBuild
             // Which animation frame is the mask's BRIGHT phase: the armor gem
             // shines on A (frame 0), the barrel's lamps flash on B (frame 1).
             int blinkBrightFrame = doomedNum == 2035 ? 1 : 0;
-            // BON2: slower sine than MEDIA0 so the stripe flicker reads smooth.
-            float pulseStrength = doomedNum == 2015 ? 1.0f : 1.2f;
-            float pulseSpeed = doomedNum == 2015 ? 4f : 8f;
+            // Sine pulse (MEDIA0 cross, BON2 glint) only; the gem-blink path
+            // has its own fixed bright level. BON2: slower sine than MEDIA0
+            // so the stripe flicker reads smooth.
+            float sinePulseStrength = doomedNum == 2015 ? 1.0f : 1.2f;
+            float sinePulseSpeed = doomedNum == 2015 ? 4f : 8f;
             // The blink phase source: pickups sit in PickupAnimationTable, but
             // the barrel's cadence lives in BarrelRules (ThingSpawner drives
             // its billboard from there too, so mesh and billboard stay in step).
@@ -158,12 +155,11 @@ namespace Doom.MapBuild
             presentation.Init(
                 resource,
                 Mathf.Max(0.01f, heightUnits * worldScale),
-                useUnlit,
                 emissionStrength,
                 pulseMaskResource,
                 gemBlink,
-                pulseStrength,
-                pulseSpeed,
+                sinePulseStrength,
+                sinePulseSpeed,
                 billboard);
             return presentation.HasModel ? presentation : null;
         }
@@ -323,15 +319,18 @@ namespace Doom.MapBuild
             }
         }
 
+        /// <paramref name="sinePulseStrength"/> / <paramref name="sinePulseSpeed"/>
+        /// drive the sine emission pulse (MEDIA0, BON2); a gem-blink model
+        /// (<paramref name="enableGemBlink"/>) uses <see cref="GemBlinkStrength"/>
+        /// instead and ignores them.
         void Init(
             string resource,
             float targetHeight,
-            bool useUnlit,
             float emissionStrength,
             string pulseMaskResource,
             bool enableGemBlink,
-            float pulseStrength,
-            float pulseSpeed,
+            float sinePulseStrength,
+            float sinePulseSpeed,
             SpriteBillboard sourceBillboard)
         {
             billboard = sourceBillboard;
@@ -364,14 +363,12 @@ namespace Doom.MapBuild
 
             NormalizeToPickup(targetHeight);
             ClampCorpseFootprint();
-            ConfigureMaterials(useUnlit, emissionStrength, pulseMaskResource, pulseStrength, pulseSpeed);
-            SettingsController.SettingsApplied += OnSettingsApplied;
+            ConfigureMaterials(emissionStrength, pulseMaskResource, sinePulseStrength, sinePulseSpeed);
+            SubscribePresentation();
             RefreshVisibility(force: true);
             if (gemBlink)
                 ApplyGemBlink(force: true);
         }
-
-        void OnSettingsApplied(GameSettingsData _) => RefreshVisibility(force: true);
 
         void NormalizeToPickup(float targetHeight)
         {
@@ -413,17 +410,17 @@ namespace Doom.MapBuild
             return bounds;
         }
 
+        /// Bright level of the discrete gem / lamp blink (ARM1 A/B, barrel B).
+        public const float GemBlinkStrength = 0.85f;
+
         void ConfigureMaterials(
-            bool useUnlit,
             float emissionStrength,
             string pulseMaskResource,
-            float pulseStrength,
-            float pulseSpeed)
+            float sinePulseStrength,
+            float sinePulseSpeed)
         {
-            Shader shader = useUnlit
-                ? Resources.Load<Shader>(
-                    "ExperimentalPickups/DoomExperimentalPickupUnlit")
-                : Shader.Find("Universal Render Pipeline/Lit");
+            Shader shader = Resources.Load<Shader>(
+                "ExperimentalPickups/DoomExperimentalPickupUnlit");
             if (shader == null) return;
             Texture2D pulseMask = string.IsNullOrEmpty(pulseMaskResource)
                 ? null
@@ -441,40 +438,26 @@ namespace Doom.MapBuild
                     Texture albedo = material.mainTexture;
                     material.shader = shader;
                     material.mainTexture = albedo;
-                    if (useUnlit)
+                    material.SetFloat("_Exposure", 1f);
+                    material.SetFloat("_EmissionStrength", emissionStrength);
+                    material.SetColor("_ColorTint", Color.white);
+                    if (pulseMask != null)
                     {
-                        material.SetFloat("_Exposure", 1f);
-                        material.SetFloat("_EmissionStrength", emissionStrength);
-                        material.SetColor("_ColorTint", Color.white);
-                        if (pulseMask != null)
+                        material.SetTexture("_EmissionMask", pulseMask);
+                        if (gemBlink)
                         {
-                            material.SetTexture("_EmissionMask", pulseMask);
-                            if (gemBlink)
-                            {
-                                // Discrete ARM1 A/B gem blink (not MEDIA0 sine).
-                                material.SetFloat("_BlinkMode", 1f);
-                                material.SetFloat("_Blink", 1f);
-                                material.SetFloat("_PulseStrength", 0.85f);
-                                material.SetFloat("_PulseSpeed", 0f);
-                            }
-                            else
-                            {
-                                material.SetFloat("_BlinkMode", 0f);
-                                material.SetFloat("_PulseStrength", pulseStrength);
-                                material.SetFloat("_PulseSpeed", pulseSpeed);
-                            }
+                            // Discrete ARM1 A/B gem blink (not MEDIA0 sine).
+                            material.SetFloat("_BlinkMode", 1f);
+                            material.SetFloat("_Blink", 1f);
+                            material.SetFloat("_PulseStrength", GemBlinkStrength);
+                            material.SetFloat("_PulseSpeed", 0f);
                         }
-                    }
-                    else
-                        material.SetFloat("_Smoothness", 0.15f);
-                    // Generated PBR pickups become unreadable in DOOM's dark
-                    // sectors with direct lighting alone. Keep their texture
-                    // visible while retaining Lit shading and dynamic lights.
-                    if (!useUnlit && albedo != null)
-                    {
-                        material.SetTexture("_EmissionMap", albedo);
-                        material.SetColor("_EmissionColor", Color.white * emissionStrength);
-                        material.EnableKeyword("_EMISSION");
+                        else
+                        {
+                            material.SetFloat("_BlinkMode", 0f);
+                            material.SetFloat("_PulseStrength", sinePulseStrength);
+                            material.SetFloat("_PulseSpeed", sinePulseSpeed);
+                        }
                     }
                     upgraded[i] = material;
                     ownedMaterials.Add(material);
@@ -500,10 +483,7 @@ namespace Doom.MapBuild
                     transform.position, Vector3.up,
                     SpinDegreesPerSecond * Time.deltaTime);
 
-            bool hasSettings = SettingsController.Instance != null;
-            if (hasSettings && settingsControllerSeen) return;
-            settingsControllerSeen = hasSettings;
-            RefreshVisibility(force: false);
+            PollSettingsController();
         }
 
         /// Same phase as PickupAnimator for the thing's own info.c cadence
@@ -559,72 +539,12 @@ namespace Doom.MapBuild
                 billboard.enabled = true;
         }
 
-        void RefreshVisibility(bool force)
+        protected override void OnApplyPresentation(bool useMesh)
         {
-            if (lockedToBillboard) return;
-
-            bool useMesh = ResolveUseMesh();
-            if (!force && useMesh == lastUseMesh) return;
-
-            ApplyPresentation(useMesh);
-        }
-
-        bool ResolveUseMesh()
-        {
-            // Prefer SettingsController (user intent / hot-toggle). GraphicsModeController
-            // may still report Classic while the Enhanced warm coroutine runs.
-            GraphicsMode mode;
-            if (SettingsController.Instance != null)
-            {
-                mode = SettingsController.Instance.Current.GraphicsMode;
-            }
-            else if (GraphicsModeController.Instance != null)
-            {
-                mode = GraphicsModeController.Instance.Current;
-            }
-            else
-            {
-                return false;
-            }
-
-            return ObjectPresentationResolver.Resolve(
-                       mode,
-                       hasMesh: HasModel,
-                       hasDisplayRedraw: false, // mesh path ignores redraw
-                       isAnimated: false) == ObjectPresentation.Mesh;
-        }
-
-        void ApplyPresentation(bool useMesh)
-        {
-            lastUseMesh = useMesh;
-            // The billboard yaws the shared ROOT toward the camera; the mesh
-            // hangs under that root unrotated. Coming from the billboard side
-            // (Classic в†’ Enhanced, 3D Off в†’ On) the root keeps its last
-            // camera-facing yaw, so pin it back to the spawn orientation.
-            if (useMesh)
-                transform.rotation = Quaternion.identity;
             if (modelRoot != null)
                 modelRoot.SetActive(useMesh);
-            if (billboardRenderer != null)
-                billboardRenderer.enabled = !useMesh;
-            if (billboard != null)
-                billboard.enabled = !useMesh;
+            PresentBillboard(useMesh, resetRootYaw: true);
         }
 
-        /// Test seam: force mesh on/off without going through settings.
-        public void SetEnhancedForTest(bool enhanced)
-        {
-            if (lockedToBillboard) return;
-            ApplyPresentation(enhanced);
-        }
-
-        void OnDestroy()
-        {
-            SettingsController.SettingsApplied -= OnSettingsApplied;
-            for (int i = 0; i < ownedMaterials.Count; i++)
-                if (ownedMaterials[i] != null)
-                    Destroy(ownedMaterials[i]);
-            ownedMaterials.Clear();
-        }
     }
 }

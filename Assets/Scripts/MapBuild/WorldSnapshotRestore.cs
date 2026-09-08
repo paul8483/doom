@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 using Doom.Game;
 using Doom.Map;
+using Doom.Specials;
 using Doom.Things;
 
 namespace Doom.MapBuild
@@ -111,11 +112,19 @@ namespace Doom.MapBuild
                     : s.MoverPlane == MoverPlane.Ceiling
                         ? map.Sectors[s.Index].CeilingHeight
                         : map.Sectors[s.Index].FloorHeight;
+                // Pre-v6 saves carried no behavior: a mover caught waiting was
+                // clearly a cycle, one caught MOVING used to come back one-shot
+                // (a door restored mid-open never closed). Infer the cycle from
+                // its geometry instead — a ceiling rising to the door-open
+                // height, a floor sinking to the lowest neighbour.
+                bool legacyCycle = saveVersion < 6 && (
+                    s.MoverPhase == MoverPhase.Waiting
+                    || LegacyMoverRules.InferCycle(
+                        map, heights, s.Index, s.MoverPlane == MoverPlane.Ceiling,
+                        s.MoverDirection, s.MoverTarget));
                 var behavior = saveVersion >= 6 ? s.MoverBehavior
-                    : s.MoverPhase == MoverPhase.Waiting
-                        ? MoverBehavior.Cycle : MoverBehavior.OneShot;
-                bool cycle = saveVersion >= 6
-                    ? s.MoverCycle : s.MoverPhase == MoverPhase.Waiting;
+                    : legacyCycle ? MoverBehavior.Cycle : MoverBehavior.OneShot;
+                bool cycle = saveVersion >= 6 ? s.MoverCycle : legacyCycle;
 
                 int sectorIndex = s.Index;
                 // Cue profile follows the mover kind, as StartMover assigns it:

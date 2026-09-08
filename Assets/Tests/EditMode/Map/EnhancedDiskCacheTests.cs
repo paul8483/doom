@@ -194,6 +194,92 @@ namespace Doom.Map.Tests
         }
 
         [Test]
+        public void Reload_builds_an_index_without_decoding_and_reads_hits_lazily()
+        {
+            string wadPath = FreedoomPath();
+            if (!File.Exists(wadPath))
+                Assert.Ignore("freedoom1.wad missing");
+
+            var disk = EnhancedDiskCache.Instance;
+            disk.BindWad(wadPath);
+            while (!disk.IsLoaded) System.Threading.Thread.Sleep(1);
+            var layers = Layers();
+            for (int i = 0; i < 5; i++)
+                disk.Publish(EnhancedJobKind.Sprite, "S" + i, layers, OkSprite());
+            disk.FlushBlocking();
+            Assert.AreEqual(0, disk.HeldResultCount, "a flush releases the pending results");
+            Assert.AreEqual(5, disk.IndexCount);
+
+            EnhancedDiskCache.ResetForTests();
+            EnhancedDiskCache.EnableForTests(tempRoot);
+            disk = EnhancedDiskCache.Instance;
+            disk.BindWad(wadPath);
+            while (!disk.IsLoaded) System.Threading.Thread.Sleep(1);
+
+            Assert.AreEqual(5, disk.Count);
+            Assert.AreEqual(5, disk.IndexCount);
+            Assert.AreEqual(0, disk.HeldResultCount, "the pack is indexed, not decoded, on load");
+            Assert.IsTrue(disk.TryGet(EnhancedJobKind.Sprite, "S3", layers, out var hit));
+            Assert.AreEqual(4, hit.Rgba.Width);
+            Assert.AreEqual(1, disk.HeldResultCount, "one lazy read lands in the LRU");
+            Assert.IsTrue(disk.TryGet(EnhancedJobKind.Sprite, "S3", layers, out var again));
+            Assert.AreSame(hit, again, "second read is served from the LRU");
+            Assert.IsFalse(disk.TryGet(EnhancedJobKind.Sprite, "S9", layers, out _));
+        }
+
+        [Test]
+        public void Flush_copies_untouched_entries_raw_and_appends_new_ones()
+        {
+            string wadPath = FreedoomPath();
+            if (!File.Exists(wadPath))
+                Assert.Ignore("freedoom1.wad missing");
+
+            var disk = EnhancedDiskCache.Instance;
+            disk.BindWad(wadPath);
+            while (!disk.IsLoaded) System.Threading.Thread.Sleep(1);
+            var layers = Layers();
+            var a = OkSprite();
+            disk.Publish(EnhancedJobKind.Sprite, "A", layers, a);
+            disk.FlushBlocking();
+
+            // Second session: A is only on disk; publish B and flush. A must be
+            // carried over by raw copy without ever being decoded.
+            EnhancedDiskCache.ResetForTests();
+            EnhancedDiskCache.EnableForTests(tempRoot);
+            disk = EnhancedDiskCache.Instance;
+            disk.BindWad(wadPath);
+            while (!disk.IsLoaded) System.Threading.Thread.Sleep(1);
+            var b = OkHud();
+            disk.Publish(EnhancedJobKind.Hud, "B", layers, b);
+            disk.FlushBlocking();
+            Assert.AreEqual(0, disk.HeldResultCount, "nothing decoded to carry A over");
+            Assert.AreEqual(2, disk.Count);
+
+            // Overwriting a key replaces its payload on the next flush.
+            var a2 = OkHud();
+            disk.Publish(EnhancedJobKind.Sprite, "A", layers,
+                EnhancedJobResult.OkRgba(EnhancedJobKind.Sprite, a2.Rgba));
+            disk.FlushBlocking();
+            Assert.AreEqual(2, disk.Count, "a rewrite does not duplicate the key");
+
+            EnhancedDiskCache.ResetForTests();
+            EnhancedDiskCache.EnableForTests(tempRoot);
+            disk = EnhancedDiskCache.Instance;
+            disk.BindWad(wadPath);
+            while (!disk.IsLoaded) System.Threading.Thread.Sleep(1);
+            Assert.IsTrue(disk.TryGet(EnhancedJobKind.Sprite, "A", layers, out var gotA));
+            Assert.AreEqual(a2.Rgba.Rgba, gotA.Rgba.Rgba, "A carries the rewritten bytes");
+            Assert.IsTrue(disk.TryGet(EnhancedJobKind.Hud, "B", layers, out var gotB));
+            Assert.AreEqual(b.Rgba.Rgba, gotB.Rgba.Rgba);
+
+            byte[] hash = EnhancedDiskCache.ComputeWadSha256(wadPath);
+            Assert.IsTrue(EnhancedCacheCodec.TryDecode(
+                File.ReadAllBytes(disk.PackPath), hash, EnhancedPipelineVersion.Value,
+                out var decoded, out string error), error);
+            Assert.AreEqual(2, decoded.Count, "the whole-pack decoder still reads the rewritten file");
+        }
+
+        [Test]
         public void Stale_pipeline_header_is_a_miss()
         {
             string wadPath = FreedoomPath();
