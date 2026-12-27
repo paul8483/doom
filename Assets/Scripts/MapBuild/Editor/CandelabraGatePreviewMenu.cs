@@ -22,10 +22,15 @@ namespace Doom.MapBuild.Editor
     {
         const int Cell = 320;
         const string Root = "ExperimentalTorches/";
-        // The two lights whose fire never animates: the candelabra over a
-        // generated body, the candle over a computed one.
+        // The two lights whose fire never animates.
         static readonly string[] Sprites = { "CBRA", "CAND" };
-        static readonly float[] Yaws = { 0f, 45f, 90f, 150f };
+        // (yaw, camera pitch): the player looks down at the candle, and only
+        // from above do its rings and the flame's seat show.
+        static readonly Vector2[] Views =
+        {
+            new Vector2(0f, 0f), new Vector2(0f, 35f),
+            new Vector2(90f, 0f), new Vector2(150f, 35f),
+        };
 
         [MenuItem("Tools/Doom/Dump Candelabra Gate Preview")]
         public static void Dump() => DumpCli();
@@ -53,7 +58,7 @@ namespace Doom.MapBuild.Editor
             Shader.SetGlobalVector("_DoomFogParams", Vector4.zero);
 
             var background = new Color32(18, 18, 18, 255);
-            int cols = 1 + Yaws.Length;
+            int cols = 1 + Views.Length;
             var sheet = new Texture2D(cols * Cell, Sprites.Length * Cell,
                                       TextureFormat.RGBA32, false);
             var clear = new Color32[Cell * Cell];
@@ -75,10 +80,10 @@ namespace Doom.MapBuild.Editor
                 }
                 var native = Patch.Decode(wad.ReadLump(sprite + "A0"), palette);
                 Blit(sheet, NativePanel(native, background), 0, row * Cell);
-                for (int y = 0; y < Yaws.Length; y++)
+                for (int y = 0; y < Views.Length; y++)
                 {
                     var shot = Render(sprite, metalShader, fireShader, table.text,
-                                      native.Height, Yaws[y], background);
+                                      native.Height, Views[y], background);
                     if (shot == null) continue;
                     Blit(sheet, shot, (1 + y) * Cell, row * Cell);
                     Object.DestroyImmediate(shot);
@@ -93,8 +98,8 @@ namespace Doom.MapBuild.Editor
             File.WriteAllText(Path.Combine(outDir, "README.txt"),
                 "Enhanced 3D static-fire lights — gate panel\n\n" +
                 "Rows: " + string.Join(", ", Sprites) + " (top to bottom).\n" +
-                "Columns: native sprite, then the assembled object at yaw " +
-                string.Join("/", Yaws) + " degrees.\n\n" +
+                "Columns: native sprite, then the assembled object at (yaw, pitch) " +
+                string.Join(" ", Views) + ".\n\n" +
                 "What to judge: each fire must sit INSIDE its cage with the\n" +
                 "bars crossing in front of it, the metal must read as brass\n" +
                 "and steel rather than plaster, and the whole thing must keep\n" +
@@ -103,12 +108,12 @@ namespace Doom.MapBuild.Editor
         }
 
         static Texture2D Render(string sprite, Shader metalShader, Shader fireShader,
-                                string table, int patchHeight, float yaw,
+                                string table, int patchHeight, Vector2 view,
                                 Color32 background)
         {
             string dir = Root + sprite + "/";
             var holder = new GameObject("StaticFirePreview");
-            holder.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            holder.transform.rotation = Quaternion.Euler(0f, view.x, 0f);
 
             // The whole sprite is one unit tall here, exactly as the runtime
             // scales it by the patch height.
@@ -134,8 +139,13 @@ namespace Doom.MapBuild.Editor
                 Bounds bounds = renderers[0].bounds;
                 for (int i = 1; i < renderers.Length; i++)
                     bounds.Encapsulate(renderers[i].bounds);
+                float fireBottom = float.Parse(
+                    table.Trim().Split('\n')[0].Split(' ')[2],
+                    CultureInfo.InvariantCulture);
+                float rows = ExperimentalStaticFireModel.GeneratedBodyRows(
+                    sprite == "CAND", fireBottom, patchHeight);
                 if (bounds.size.y > 0.0001f)
-                    instance.transform.localScale *= 1f / bounds.size.y;
+                    instance.transform.localScale *= rows * unit / bounds.size.y;
                 bounds = renderers[0].bounds;
                 for (int i = 1; i < renderers.Length; i++)
                     bounds.Encapsulate(renderers[i].bounds);
@@ -145,7 +155,7 @@ namespace Doom.MapBuild.Editor
             else
             {
                 // A computed body is normalized, so the scale IS its height in
-                // patch pixels — the candle's wax, for instance.
+                // patch pixels.
                 var lathe = Resources.Load<GameObject>(dir + sprite + "_stand");
                 var profile = Resources.Load<Texture2D>(dir + sprite + "_stand_profile");
                 var spine = Resources.Load<Texture2D>(dir + sprite + "_stand_spine");
@@ -202,7 +212,9 @@ namespace Doom.MapBuild.Editor
             cam.farClipPlane = 10f;
             cam.clearFlags = CameraClearFlags.SolidColor;
             cam.backgroundColor = background;
-            camGo.transform.position = new Vector3(0f, 0.5f, -2f);
+            camGo.transform.rotation = Quaternion.Euler(view.y, 0f, 0f);
+            camGo.transform.position =
+                new Vector3(0f, 0.5f, 0f) - camGo.transform.forward * 2f;
 
             var rt = new RenderTexture(Cell, Cell, 24, RenderTextureFormat.ARGB32);
             cam.targetTexture = rt;

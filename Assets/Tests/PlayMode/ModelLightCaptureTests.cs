@@ -130,6 +130,32 @@ namespace Doom.Stage3.PlayTests
             yield return Shoot(cam, c, level, "explosion");
         }
 
+        /// The E1M2 candle at the player's distance, for its own gate.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_candle()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M2";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var candle = Object.FindFirstObjectByType<ExperimentalStaticFireModel>();
+            candle.SetEnhancedForTest(true);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            if (pc != null) pc.enabled = false;
+            Time.timeScale = 0f;
+            var cam = Camera.main;
+            cam.fieldOfView = 40f;
+            Vector3 at = candle.transform.position + Vector3.up * 0.3f;
+            for (int i = 0; i < 4; i++)
+            {
+                Vector3 back = Quaternion.Euler(0f, 45f + 90f * i, 0f) * Vector3.back;
+                yield return Shoot(cam, at, back * 1.3f + Vector3.up * 0.8f, $"candle{i}");
+            }
+        }
+
         static IEnumerator Shoot(Camera cam, Vector3 target, Vector3 offset, string name)
         {
             cam.transform.position = target + offset;

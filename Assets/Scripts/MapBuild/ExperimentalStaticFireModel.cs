@@ -24,8 +24,9 @@ namespace Doom.MapBuild
     ///     revolution, so it is a generated (TRELLIS) mesh with no computed
     ///     fallback: the lathe that carries the firesticks would smear its
     ///     arms into a disc;
-    ///   * `CAND`'s wax IS a cylinder, so it is computed like a torch stand
-    ///     and needs nothing generated at all.
+    ///   * `CAND` is an iron lantern — two rings on posts around an amber rod.
+    ///     Its generated mesh keeps the gaps between the rings; the computed
+    ///     lathe closes them into a drum and stays only as the fallback.
     public sealed class ExperimentalStaticFireModel : EnhancedPresentationModel
     {
         const string ResourceRoot = "ExperimentalTorches/";
@@ -109,10 +110,9 @@ namespace Doom.MapBuild
             var patch = cache.Get(sprite, 0, 0);
             if (!patch.IsValid) return null;
 
-            // A generated body was reconstructed from the whole sprite, so it
-            // spans the whole patch; a lathe body only reaches as high as the
-            // rows its own colour table was built from.
-            float bodyRows = generated != null ? patch.Height : latheProfile.height;
+            float bodyRows = generated != null
+                ? GeneratedBodyRows(route.LatheBody, fires[0].BottomY, patch.Height)
+                : latheProfile.height;
 
             var model = thingRoot.AddComponent<ExperimentalStaticFireModel>();
             model.Init(billboard, generated, lathe, latheProfile, latheSpine, fires,
@@ -127,6 +127,13 @@ namespace Doom.MapBuild
             }
             return model;
         }
+
+        /// How many patch rows a generated body spans. The candelabra was
+        /// reconstructed from the whole sprite, fires caged inside it. A body
+        /// that could also be a lathe is only what stands UNDER its fire.
+        public static float GeneratedBodyRows(
+            bool latheBody, float fireBottomRows, float patchRows) =>
+            latheBody ? fireBottomRows : patchRows;
 
         sealed class Fire
         {

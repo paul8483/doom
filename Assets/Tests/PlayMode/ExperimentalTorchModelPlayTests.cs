@@ -53,8 +53,9 @@ namespace Doom.Stage3.PlayTests
             LogAssert.ignoreFailingMessages = false;
         }
 
-        IEnumerator LoadLevel()
+        IEnumerator LoadLevel(string map = "E1M5")
         {
+            MapLoader.MapNameOverride = map;
             SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
             // LoadScene lands at the end of the frame; the previous test's
             // MapLoader stays findable until then and its SpriteCache is about
@@ -65,14 +66,14 @@ namespace Doom.Stage3.PlayTests
                 var flow = GameFlowController.Instance;
                 var loader = Object.FindAnyObjectByType<MapLoader>();
                 if (flow != null && flow.State == GameFlowState.Playing &&
-                    loader != null && loader.LoadedMapName == "E1M5" &&
+                    loader != null && loader.LoadedMapName == map &&
                     loader.LastBuildSeconds > 0f && loader.Sprites != null &&
                     GameObject.Find("Player") != null)
                     yield break;
                 yield return null;
             }
             var last = Object.FindAnyObjectByType<MapLoader>();
-            Assert.Fail("Stage2_MapPreview did not finish loading E1M5 (loaded=" +
+            Assert.Fail("Stage2_MapPreview did not finish loading " + map + " (loaded=" +
                 (last != null ? last.LoadedMapName : "none") + ")");
         }
 
@@ -258,8 +259,7 @@ namespace Doom.Stage3.PlayTests
             // Pins the rule, not today's assets: CBRA's metal must be
             // generated — a candelabra is not a solid of revolution, so there
             // is no computed fallback and it stays a billboard until a mesh
-            // lands. (The candle, which IS a cylinder, needs none — but it
-            // stands on other maps, so E1M5 cannot check it.)
+            // lands. (The candle stands on other maps; see the next test.)
             bool expected = ExperimentalStaticFireModel.HasBody(35);
             Assert.That(model != null, Is.EqualTo(expected),
                 expected
@@ -275,6 +275,37 @@ namespace Doom.Stage3.PlayTests
                          .GetComponentsInChildren<Renderer>(true))
                 Assert.That(renderer.sharedMaterial.mainTexture, Is.Not.Null,
                     $"{renderer.name} lost its texture");
+        }
+
+        [UnityTest]
+        public IEnumerator Candle_lantern_stops_where_its_flame_starts()
+        {
+            yield return LoadLevel("E1M2");
+            Enhanced3D(memory, display);
+            yield return null;
+
+            var model = Object.FindAnyObjectByType<ExperimentalStaticFireModel>();
+            Assert.That(model, Is.Not.Null, "E1M2 places one candle");
+            model.SetEnhancedForTest(true);
+            yield return null;
+
+            var body = model.ModelRootForTest.Find("Body");
+            var fire = model.ModelRootForTest.Find("CAND_fire0");
+            foreach (var renderer in body.GetComponentsInChildren<Renderer>(true))
+            {
+                Assert.That(renderer.sharedMaterial.mainTexture, Is.Not.Null);
+                Assert.That(renderer.sharedMaterial.shader.name,
+                    Is.EqualTo("Doom/ExperimentalPickupUnlit"),
+                    "the generated lantern, not the lathe, must be on screen");
+            }
+            // 13 of the patch's 19 rows; stretched over all 19 it would
+            // swallow the flame.
+            Bounds lantern = Bounds(body), flame = Bounds(fire);
+            Assert.That(lantern.size.y, Is.EqualTo(13f * WorldScale).Within(0.01f));
+            Assert.That(lantern.size.x, Is.EqualTo(16f * WorldScale).Within(0.06f));
+            Assert.That(flame.min.y, Is.EqualTo(lantern.max.y).Within(0.02f));
+            Assert.That(flame.max.y - lantern.min.y,
+                Is.EqualTo(19f * WorldScale).Within(0.02f));
         }
 
         [UnityTest]

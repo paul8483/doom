@@ -335,11 +335,11 @@ namespace Doom.Map.Tests
         }
 
         [Test]
-        public void Candle_is_computed_whole_and_needs_nothing_generated()
+        public void Candle_stands_on_its_generated_lantern_with_the_lathe_as_fallback()
         {
-            // CAND is a torch in miniature: wax cylinder plus one small flame,
-            // both solids of revolution, so it ships with no Space run at all.
-            // Its fire never animates — vanilla gives it a single frame.
+            // CAND is an iron lantern with one small computed flame on top;
+            // the lathe it first shipped with stays as the fallback. Its fire
+            // never animates — vanilla gives it a single frame.
             string dir = AssetDir("CAND");
             foreach (string part in new[] { "CAND_stand", "CAND_fire0" })
             {
@@ -354,10 +354,21 @@ namespace Doom.Map.Tests
                 Assert.That(Resources.Load<Texture2D>(resource + "_spine"),
                     Is.Not.Null, resource + "_spine");
             }
-            Assert.That(File.Exists(Path.Combine(dir, "CAND_stand_mesh.obj")), Is.False,
-                "a candle is a cylinder — generating one would be busywork");
+            const string lump = "CAND_stand_mesh";
+            Assert.That(FirstToken(Path.Combine(dir, lump + ".obj"), "mtllib "),
+                Is.EqualTo(lump + ".mtl"));
+            Assert.That(FirstToken(Path.Combine(dir, lump + ".mtl"), "map_Kd "),
+                Is.EqualTo(lump + "_albedo.png"));
+            Assert.That(Resources.Load<Texture2D>("ExperimentalTorches/CAND/" +
+                lump + "_albedo"), Is.Not.Null);
+            Assert.That(Resources.Load<GameObject>("ExperimentalTorches/CAND/" + lump),
+                Is.Not.Null);
+            Assert.That(ExperimentalStaticFireModel.GeneratedBodyRows(true, 13f, 19f),
+                Is.EqualTo(13f), "the lantern must stop where the flame starts");
+            Assert.That(ExperimentalStaticFireModel.GeneratedBodyRows(false, 1f, 60f),
+                Is.EqualTo(60f), "the candelabra's cages reach the patch top");
             Assert.That(ExperimentalStaticFireModel.HasBody(34), Is.True,
-                "the computed wax must satisfy the body requirement");
+                "the candle must have a body");
 
             string path = WadPath();
             if (!File.Exists(path)) Assert.Ignore("freedoom1.wad missing");
