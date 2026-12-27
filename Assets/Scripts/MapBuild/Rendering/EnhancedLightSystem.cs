@@ -136,6 +136,21 @@ namespace Doom.MapBuild.Rendering
                 float.PositiveInfinity);
         }
 
+        /// A missile in flight carries its light until impact or destruction
+        /// (the launch pulse alone stayed at the muzzle, so the ball flew dark).
+        /// Release the returned handle.
+        public int RegisterProjectile(Transform projectile, float worldScale) =>
+            AddEntry(
+                projectile.position,
+                projectile,
+                default,
+                new Color(1f, 0.55f, 0.2f),
+                intensity: 2.2f,
+                range: 144f * worldScale,
+                importance: 1.2f,
+                wantsShadow: false,
+                expiresAt: float.PositiveInfinity);
+
         public void Release(int handle)
         {
             if (handle <= 0) return;

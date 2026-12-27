@@ -12,6 +12,9 @@ Shader "Doom/ExperimentalPickupUnlit"
         _BlinkMode ("Blink Mode", Range(0, 1)) = 0
         _Blink ("Blink", Range(0, 1)) = 1
         _ColorTint ("Color Tint", Color) = (1, 1, 1, 1)
+        // Additive share of the EnhancedLightSystem lamps and flashes. The
+        // albedo stays the unlit base, so with no light near nothing changes.
+        _DynamicLight ("Dynamic Light", Range(0, 2)) = 1.5
     }
 
     SubShader
@@ -34,8 +37,10 @@ Shader "Doom/ExperimentalPickupUnlit"
             #pragma target 2.0
             #pragma vertex Vert
             #pragma fragment Frag
+            #pragma multi_compile _ _ADDITIONAL_LIGHTS
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
             TEXTURE2D(_MainTex);
             SAMPLER(sampler_MainTex);
@@ -51,6 +56,7 @@ Shader "Doom/ExperimentalPickupUnlit"
                 half _BlinkMode;
                 half _Blink;
                 half4 _ColorTint;
+                half _DynamicLight;
             CBUFFER_END
 
             // SectorFogSystem globals (same contract as DoomEnhancedWorld/Sprite).
@@ -60,6 +66,7 @@ Shader "Doom/ExperimentalPickupUnlit"
             struct Attributes
             {
                 float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
                 float2 uv : TEXCOORD0;
             };
 
@@ -68,6 +75,7 @@ Shader "Doom/ExperimentalPickupUnlit"
                 float4 positionCS : SV_POSITION;
                 float2 uv : TEXCOORD0;
                 float3 positionWS : TEXCOORD1;
+                float3 normalWS : TEXCOORD2;
             };
 
             half3 ApplyDoomFog(half3 color, float3 positionWS)
@@ -81,12 +89,33 @@ Shader "Doom/ExperimentalPickupUnlit"
                 return lerp(color, _DoomFogColor.rgb, t);
             }
 
+            // Lamps and flashes as a bounded addition. A lamp's own light sits
+            // inside its model, where 1/d^2 explodes: attenuation is capped per
+            // light and the sum goes through a soft knee, so the addition never
+            // exceeds albedo * _DynamicLight. Wrapped N.L keeps the decimated
+            // normals from cutting hard facets into the pixel texture.
+            half3 DynamicLight(float3 positionWS, half3 normalWS)
+            {
+                half3 sum = 0;
+                #ifdef _ADDITIONAL_LIGHTS
+                uint count = GetAdditionalLightsCount();
+                for (uint i = 0u; i < count; i++)
+                {
+                    Light light = GetAdditionalLight(i, positionWS);
+                    half n = saturate(dot(normalWS, light.direction) * 0.75h + 0.25h);
+                    sum += light.color * (min(light.distanceAttenuation, 1.0) * n);
+                }
+                #endif
+                return sum / (1.0h + max(sum.r, max(sum.g, sum.b)));
+            }
+
             Varyings Vert(Attributes input)
             {
                 Varyings output;
                 float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
                 output.positionCS = TransformWorldToHClip(positionWS);
                 output.positionWS = positionWS;
+                output.normalWS = TransformObjectToWorldNormal(input.normalOS);
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
                 return output;
             }
@@ -109,6 +138,8 @@ Shader "Doom/ExperimentalPickupUnlit"
                 // additive washed the quantized gem out to pale (2026-08-13).
                 half3 glowTint = _BlinkMode > 0.5h ? albedo : half3(1.0h, 1.0h, 1.0h);
                 color += glowTint * (mask * _PulseStrength * pulse);
+                color += albedo * DynamicLight(
+                    input.positionWS, normalize(input.normalWS)) * _DynamicLight;
                 color = ApplyDoomFog(color, input.positionWS);
                 return half4(color, 1.0h);
             }
