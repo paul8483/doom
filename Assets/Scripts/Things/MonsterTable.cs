@@ -157,5 +157,44 @@ namespace Doom.Things
 
         public static bool TryGet(int doomEdNum, out MonsterDef def)
             => Defs.TryGetValue(doomEdNum, out def);
+
+        /// G_InitNew missile speed on nightmare (BRUISERSHOT, TROOPSHOT):
+        /// `mobjinfo[MT_TROOPSHOT].speed = 20*FRACUNIT`.
+        public const int NightmareMissileSpeed = 20;
+
+        static readonly Dictionary<int, MonsterDef> NightmareDefs = BuildNightmare();
+
+        /// The roster as G_InitNew leaves it for the skill: nightmare halves
+        /// the demon's S_SARG_RUN1..S_SARG_PAIN2 tics (run, attack, pain; the
+        /// spectre shares those states) and speeds monster missiles up to 20.
+        public static bool TryGet(int doomEdNum, Skill skill, out MonsterDef def)
+            => (skill == Skill.Nightmare ? NightmareDefs : Defs).TryGetValue(doomEdNum, out def);
+
+        static Dictionary<int, MonsterDef> BuildNightmare()
+        {
+            var fast = new Dictionary<int, MonsterDef>(Defs.Count);
+            foreach (var entry in Defs)
+            {
+                var def = entry.Value;
+                if (entry.Key == 3002 || entry.Key == 58)
+                    def = def with
+                    {
+                        Run = HalveTics(def.Run),
+                        Attack = HalveTics(def.Attack),
+                        Pain = HalveTics(def.Pain),
+                    };
+                if (def.HasMissile)
+                    def = def with { MissileSpeed = NightmareMissileSpeed };
+                fast[entry.Key] = def;
+            }
+            return fast;
+        }
+
+        static MonsterSeq HalveTics(MonsterSeq seq)
+        {
+            var tics = new int[seq.Tics.Length];
+            for (int i = 0; i < tics.Length; i++) tics[i] = seq.Tics[i] >> 1;
+            return new MonsterSeq(seq.Frames, tics);
+        }
     }
 }

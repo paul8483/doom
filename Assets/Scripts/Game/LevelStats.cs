@@ -38,14 +38,17 @@ namespace Doom.Game
         }
     }
 
-    /// Pure level statistics. Counts never exceed totals; events are deduped by id.
+    /// Pure level statistics. Events are deduped by id and never exceed totals,
+    /// except kills of nightmare-respawned monsters (vanilla shows over 100%).
     public sealed class LevelStats
     {
         readonly HashSet<int> killIds = new HashSet<int>();
         readonly HashSet<int> itemIds = new HashSet<int>();
         readonly HashSet<int> secretIds = new HashSet<int>();
 
-        public int Kills => killIds.Count;
+        int repeatKills;
+
+        public int Kills => killIds.Count + repeatKills;
         public int KillTotal { get; private set; }
         public int Items => itemIds.Count;
         public int ItemTotal { get; private set; }
@@ -68,6 +71,7 @@ namespace Doom.Game
             killIds.Clear();
             itemIds.Clear();
             secretIds.Clear();
+            repeatKills = 0;
             KillTotal = ItemTotal = SecretTotal = 0;
             Tics = 0;
         }
@@ -78,6 +82,16 @@ namespace Doom.Game
             if (thingIndex < 0) return false;
             if (killIds.Count >= KillTotal) return false;
             return killIds.Add(thingIndex);
+        }
+
+        /// P_KillMobj bumps killcount on every MF_COUNTKILL death, so a monster
+        /// that came back on nightmare counts again. False for an id that was
+        /// never killed before (use <see cref="TryRegisterKill"/>).
+        public bool TryRegisterRepeatKill(int thingIndex)
+        {
+            if (!killIds.Contains(thingIndex)) return false;
+            repeatKills++;
+            return true;
         }
 
         public bool TryRegisterItem(int thingIndex)
@@ -112,13 +126,15 @@ namespace Doom.Game
 
         public void RestoreIds(
             int killTotal, int itemTotal, int secretTotal, int tics,
-            int[] kills, int[] items, int[] secrets)
+            int[] kills, int[] items, int[] secrets, int killCount = 0)
         {
             Reset();
             SetTotals(killTotal, itemTotal, secretTotal);
             if (tics > 0) AdvanceTics(tics);
             if (kills != null)
                 foreach (int id in kills) TryRegisterKill(id);
+            // The saved count exceeds the unique ids by the repeat kills.
+            repeatKills = Math.Max(0, killCount - killIds.Count);
             if (items != null)
                 foreach (int id in items) TryRegisterItem(id);
             if (secrets != null)

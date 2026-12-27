@@ -57,7 +57,7 @@ namespace Doom.MapBuild
                 if (!ThingSpawnRules.ShouldSpawnSinglePlayer(t.Flags, Skill)) continue;
                 if (!ThingTable.TryGet(t.Type, out var def)) continue;
                 bool isPickup = ItemRules.IsPickup(t.Type);
-                bool isEnemy = MonsterTable.TryGet(t.Type, out var monsterDef);
+                bool isEnemy = MonsterTable.TryGet(t.Type, Skill, out var monsterDef);
 
                 float x = t.X * worldScale;
                 float z = t.Y * worldScale;
@@ -178,7 +178,8 @@ namespace Doom.MapBuild
                         bool ambush = (t.Flags & 0x0008) != 0;
                         var mc = go.AddComponent<MonsterController>();
                         mc.Init(mdef, ambush, def.CorpseFrame, cache, worldScale, playerTransform,
-                                bb, col, eh, new DoomRandom(seedCounter++), t.Type, sound);
+                                bb, col, eh, new DoomRandom(seedCounter++), t.Type, sound,
+                                nightmare: Skill == Skill.Nightmare);
                         eh.SetController(mc);
                         // Presentation-only stop-motion 3D monster (Enhanced).
                         // The spectre (58) shares the demon's meshes; its

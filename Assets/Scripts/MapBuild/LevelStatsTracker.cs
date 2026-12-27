@@ -14,6 +14,7 @@ namespace Doom.MapBuild
 
         MapData map;
         FloorDamageSystem floor;
+        Skill skill = ThingSpawnRules.DefaultSkill;
         float ticAccum;
         readonly System.Collections.Generic.HashSet<int> visitedSecrets =
             new System.Collections.Generic.HashSet<int>();
@@ -40,12 +41,18 @@ namespace Doom.MapBuild
         {
             this.map = map;
             this.floor = floor;
+            this.skill = skill;
             Stats.Reset();
             visitedSecrets.Clear();
             ComputeTotals(map, skill);
         }
 
-        public void RegisterKill(int mapThingIndex) => Stats.TryRegisterKill(mapThingIndex);
+        public void RegisterKill(int mapThingIndex)
+        {
+            if (Stats.TryRegisterKill(mapThingIndex)) return;
+            if (SkillRules.RespawnsMonsters(skill))
+                Stats.TryRegisterRepeatKill(mapThingIndex);
+        }
 
         public void RegisterItem(int mapThingIndex) => Stats.TryRegisterItem(mapThingIndex);
 

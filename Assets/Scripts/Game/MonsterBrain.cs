@@ -12,6 +12,7 @@ namespace Doom.Game
         readonly DoomRandom rng;
         readonly IMonsterWorld world;
         readonly bool ambush;
+        readonly bool nightmare;
 
         public MonsterState State { get; private set; } = MonsterState.Sleep;
 
@@ -31,18 +32,46 @@ namespace Doom.Game
 
         public bool IsExtremeDeath => extremeDeath;
 
-        public MonsterBrain(MonsterDef def, DoomRandom rng, IMonsterWorld world, bool ambush)
+        public MonsterBrain(MonsterDef def, DoomRandom rng, IMonsterWorld world, bool ambush,
+                            bool nightmare = false)
         {
             this.def = def; this.rng = rng; this.world = world; this.ambush = ambush;
+            this.nightmare = nightmare;
             StartSeq(def.Stand, loop: true);
         }
 
         public void Tick()
         {
-            if (State == MonsterState.Dead) return;
+            if (State == MonsterState.Dead)
+            {
+                if (nightmare) RespawnThink();
+                return;
+            }
             ticsLeft--;
             if (ticsLeft > 0) return;
             AdvanceSeq();
+        }
+
+        /// P_MobjThinker's corpse branch. movecount doubles as the corpse timer
+        /// exactly as in vanilla, so saves carry it in MonsterAiSnapshot.Moves.
+        /// The 32-tic roll cadence runs off that timer instead of leveltime —
+        /// same rate, only the phase differs per corpse.
+        void RespawnThink()
+        {
+            moveCount++;
+            if (moveCount < SkillRules.RespawnMinTics) return;
+            if ((moveCount & SkillRules.RespawnRollMask) != 0) return;
+            if (rng.Next() > SkillRules.RespawnRollMax) return;
+            if (!world.TryRespawn()) return;
+
+            State = MonsterState.Sleep;
+            extremeDeath = false;
+            justAttacked = false;
+            justHit = false;
+            moveDir = Dir8.None;
+            moveCount = 0;
+            reaction = SkillRules.RespawnReactionMoves;
+            StartSeq(def.Stand, loop: true);
         }
 
         public void NotifyNoise()
@@ -92,7 +121,10 @@ namespace Doom.Game
         void Wake()
         {
             State = MonsterState.Chase;
-            reaction = def.ReactionMoves;
+            // P_SpawnMobj: `if (gameskill != sk_nightmare) mobj->reactiontime =
+            // info->reactiontime`. A sleeper holds 0 unless it was respawned
+            // (18), and that longer delay must survive the wake-up.
+            if (!nightmare) reaction = def.ReactionMoves;
             moveDir = Dir8.None;
             moveCount = 0;
             EmitVariant(MonsterSoundCue.Sight, def.Sounds?.Sight);
@@ -168,7 +200,8 @@ namespace Doom.Game
             if (justAttacked)
             {
                 justAttacked = false;
-                NewDir();
+                // `if (gameskill != sk_nightmare && !fastparm) P_NewChaseDir`.
+                if (!nightmare) NewDir();
                 MaybeActiveSound();
                 return;
             }
@@ -185,7 +218,7 @@ namespace Doom.Game
             // A_Chase: пока movecount не исчерпан, попытка дальней атаки пропускается
             // (`if (gameskill < sk_nightmare && !fastparm && actor->movecount)
             //  goto nomissile;`) — залп в среднем раз в ~8 ходов, а не каждый ход.
-            if ((def.HitscanCount > 0 || def.HasMissile) && moveCount <= 0 && reaction == 0 &&
+            if ((def.HitscanCount > 0 || def.HasMissile) && (nightmare || moveCount <= 0) && reaction == 0 &&
                 world.CanSeeTarget(false) && MissileRangeCheck())
             {
                 justAttacked = true;

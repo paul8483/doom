@@ -57,6 +57,14 @@ namespace Doom.MapBuild
                 capsule.enabled = false;
         }
 
+        /// P_NightmareRespawn: full health and a solid body again. The next
+        /// death counts as another kill.
+        public void Revive()
+        {
+            hp = spawnHealth;
+            if (capsule != null) capsule.enabled = true;
+        }
+
         public void TakeDamage(int damage) => TakeDamage(damage, DamageSource.Player());
 
         public void TakeDamage(int damage, DamageSource source)

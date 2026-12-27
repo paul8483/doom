@@ -47,6 +47,9 @@ namespace Doom.MapBuild
         // between every attacker.
         const int BaseThresholdTics = 100;
         int thresholdTics;
+        // THINGS spot, where nightmare brings the monster back (mobj->spawnpoint).
+        Vector3 spawnPos;
+        float spawnAngleDeg;
         EnemyHealth targetHealth;         // cached for the dead-target check
 
         /// Every enabled controller in the scene (noise alerts) — saves a
@@ -65,7 +68,7 @@ namespace Doom.MapBuild
                          SpriteCache cache, float worldScale,
                          Transform player, SpriteBillboard bb, CapsuleCollider capsule,
                          EnemyHealth health, DoomRandom rng, int doomEdNum = 0,
-                         SoundSystem sound = null)
+                         SoundSystem sound = null, bool nightmare = false)
         {
             this.def = def; this.ambush = ambush; this.corpseFrame = corpseFrame;
             this.cache = cache; this.worldScale = worldScale;
@@ -75,7 +78,9 @@ namespace Doom.MapBuild
             target = player;
             radiusM = capsule != null ? capsule.radius : 0.5f;
             heightM = capsule != null ? capsule.height : 56f * worldScale;
-            brain = new MonsterBrain(def, rng, new WorldAdapter(this), ambush);
+            brain = new MonsterBrain(def, rng, new WorldAdapter(this), ambush, nightmare);
+            spawnPos = transform.position;
+            spawnAngleDeg = bb != null ? bb.DoomAngleDegrees : 0f;
         }
 
         /// Optional stop-motion 3D presentation (attached by ThingSpawner after Init).
@@ -154,8 +159,10 @@ namespace Doom.MapBuild
                     // frame, so the brain re-emits the corpse instead of the
                     // first fall frame (which would build an unused death mesh
                     // and start the corpse sliding on load).
+                    // Moves is the nightmare respawn timer of a corpse.
+                    int corpseTics = ai.Present && ai.State == MonsterState.Dead ? ai.Moves : 0;
                     brain.RestoreChaseBookkeeping(
-                        MonsterState.Dead, int.MaxValue, 0, Dir8.None, 0, 0, false, false);
+                        MonsterState.Dead, int.MaxValue, 0, Dir8.None, corpseTics, 0, false, false);
                 }
                 if (bb != null && restoredCorpse >= 0)
                     bb.SetStaticFrame(restoredCorpse);
@@ -316,11 +323,67 @@ namespace Doom.MapBuild
                 // Outside coverage (xdeath corpse) this reverts to the billboard.
                 if (c.model != null) c.model.NotifyFrame(finalFrame);
             }
+            public bool TryRespawn() => c.Respawn();
             public void PlaySound(MonsterSoundCue cue, int variant)
             {
                 using (SoundMarker.Auto())
                     c.PlayCue(cue, variant);
             }
+        }
+
+        /// P_NightmareRespawn: blocked spot → try again later; otherwise fog and
+        /// sfx_telept at the corpse and at the map spot, and the monster stands
+        /// there asleep with full health. Vanilla removes the corpse and spawns
+        /// a new mobj; the port revives the same thing, which keeps the THINGS
+        /// index as the save identity.
+        bool Respawn()
+        {
+            if (SpawnSpotBlocked()) return false;
+
+            Vector3 corpsePos = transform.position;
+            HitEffect.SpawnTeleportFog(cache, worldScale, corpsePos);
+            sound?.PlayAt("DSTELEPT", corpsePos);
+
+            // The floor may have moved since the level started (ONFLOORZ).
+            Vector3 pos = new Vector3(
+                spawnPos.x,
+                TeleportExecutor.ResolveFloorY(spawnPos.x, spawnPos.z, spawnPos.y),
+                spawnPos.z);
+            HitEffect.SpawnTeleportFog(cache, worldScale, pos);
+            sound?.PlayAt("DSTELEPT", pos);
+
+            transform.position = pos;
+            if (health != null) health.Revive();
+            // Later respawns in the same frame must already see this body.
+            Physics.SyncTransforms();
+            dropSpawned = false;
+            SetTarget(null);
+            thresholdTics = 0;
+            if (bb != null)
+            {
+                bb.SetDoomAngle(spawnAngleDeg);
+                bb.SetFrame(def.Stand.Frames[0]);
+                bb.ReseedPose(spawnAngleDeg);
+            }
+            if (model != null) model.Revive(spawnAngleDeg);
+            return true;
+        }
+
+        /// P_CheckPosition against solid things: a column without vertical
+        /// bounds, like PIT_CheckThing. Walls cannot block a map spot.
+        bool SpawnSpotBlocked()
+        {
+            var half = new Vector3(radiusM, 32768f * worldScale, radiusM);
+            var cols = Physics.OverlapBox(
+                spawnPos, half, Quaternion.identity, ~0, QueryTriggerInteraction.Ignore);
+            foreach (var col in cols)
+            {
+                if (col.transform == transform || col.transform.IsChildOf(transform)) continue;
+                if (col.GetComponentInParent<PlayerHealth>() != null) return true;
+                var other = col.GetComponentInParent<EnemyHealth>();
+                if (other != null && !other.IsDead) return true;
+            }
+            return false;
         }
 
         void PlayCue(MonsterSoundCue cue, int variant)

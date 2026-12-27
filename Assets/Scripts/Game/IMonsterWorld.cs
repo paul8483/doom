@@ -28,6 +28,10 @@ namespace Doom.Game
         void OnDeathStarted();          // first death frame: collider off
         void OnBecameCorpse();          // death sequence over: static corpse frame
 
+        /// P_NightmareRespawn: bring the corpse back at its map spot. False when
+        /// something solid stands there — the brain keeps rolling.
+        bool TryRespawn();
+
         /// Play a monster SFX cue. <paramref name="variant"/> indexes multi-lump
         /// arrays (Sight/Death); single sounds use 0. No-op is fine for silent worlds.
         void PlaySound(MonsterSoundCue cue, int variant);

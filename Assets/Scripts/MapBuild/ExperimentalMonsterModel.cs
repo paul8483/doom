@@ -693,6 +693,22 @@ namespace Doom.MapBuild
             poseSeeded = true;
         }
 
+        /// Nightmare respawn: undo every one-way step of the death presentation
+        /// (billboard hand-back, gib interlude, pool, rest slide) and stand the
+        /// live set up again. Built instances are kept for the next death.
+        public void Revive(float doomAngleDegrees)
+        {
+            reverted = false;
+            gibInterlude = false;
+            xdeathShown = false;
+            restOffset = Vector3.zero;
+            restOffsetResolved = false;
+            restFractionTarget = restFractionShown = 0f;
+            currentFrame = 0;
+            ReseedPose(doomAngleDegrees);
+            RefreshVisibility(force: true);
+        }
+
         /// Build everything the visible presentation needs for the current
         /// state: the live set, the current death frame, or the gib corpse.
         /// False when a prefab has no renderers (caller reverts).
@@ -870,7 +886,16 @@ namespace Doom.MapBuild
         /// appears already in place: the rest offset resolves at once.
         bool EnsureXdeathInstance()
         {
-            if (xdeathInstance != null) return true;
+            if (xdeathInstance != null)
+            {
+                // Gibbed again after a nightmare respawn: new resting place.
+                if (!restOffsetResolved)
+                {
+                    ResolveRestOffset(xdeathInstance);
+                    restFractionTarget = restFractionShown = 1f;
+                }
+                return true;
+            }
             if (xdeathPrefab == null || yawPivot == null) return false;
             var instance = Instantiate(xdeathPrefab, yawPivot);
             instance.name = set.Sprite + set.XdeathLump;

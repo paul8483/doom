@@ -10,8 +10,9 @@ namespace Doom.Things
 
     /// Static combat/AI data for one monster (info.c + p_enemy.c, linuxdoom-1.10).
     /// Damage formulas are ((P_Random() % Mod) + 1) * Mult.
-    /// Immutable: MonsterTable hands out shared singleton instances.
-    public sealed class MonsterDef
+    /// Immutable: MonsterTable hands out shared singleton instances. A record
+    /// only for `with` — the nightmare variants are copies.
+    public sealed record MonsterDef
     {
         public int Speed { get; init; }            // DOOM units per A_Chase move turn
         public int PainChance { get; init; }       // 0..255, roll on every damage

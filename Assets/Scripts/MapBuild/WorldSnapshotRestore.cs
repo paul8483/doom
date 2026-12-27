@@ -342,7 +342,7 @@ namespace Doom.MapBuild
             var s = world.Stats;
             tracker.Stats.RestoreIds(
                 s.KillTotal, s.ItemTotal, s.SecretTotal, s.Tics,
-                world.KillIds, world.ItemIds, world.SecretIds);
+                world.KillIds, world.ItemIds, world.SecretIds, s.Kills);
         }
     }
 }
