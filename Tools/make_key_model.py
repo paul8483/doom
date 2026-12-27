@@ -1,4 +1,4 @@
-"""Keycard mesh + textures for the Enhanced 3D keys (BKEY, thing 5).
+"""Keycard mesh + textures for the Enhanced 3D keys (BKEY 5, RKEY 13, YKEY 6).
 
 TRELLIS returned a perfect shape under a FLAT bake: the whole body is one
 uniform blue, so under the unlit pickup shader every edge, groove and the
@@ -9,8 +9,9 @@ material is snapped to the native sprite's colours.
 Also turns the front (socket) to +Z and writes the lamp's emission mask; the
 lamp albedo is the DARK frame B colour, frame A is what the glow adds.
 
-Usage: python Tools/make_key_model.py --raw <dir with BKEYA0.obj/_albedo.png>
+Usage: python Tools/make_key_model.py --raw <dir with <LUMP>.obj/_albedo.png>
            --out <dir> [--lump BKEYA0] [--yaw 270] [--stretch-x 1.08]
+RKEYA0 and YKEYA0 also take --pin-lum 170.
 """
 import argparse
 import shutil
@@ -32,7 +33,39 @@ from doomify3d import (compose, load_obj, quantize, render,
 
 ATLAS = 1024
 SIZE = 512
-LAMP_DARK = np.array([171.0, 75.0, 15.0])
+
+# Per key: how the bake's body and lamp are told apart, which sprite colours
+# make the body ramp, the lamp's DARK-phase albedo (the glow adds the bright
+# one) and the shade exponent that lands the mean on the sprite's.
+KEYS = {
+    "BKEYA0": dict(
+        lamp=lambda r, g, b: (r > 120) & (r - b > 70),
+        body=lambda r, g, b: b - r > 40,
+        ramp=lambda c: c[:, 2] - c[:, 0] > 8,
+        lamp_rgb=(171, 75, 15), gamma=1.0),
+    "RKEYA0": dict(
+        lamp=lambda r, g, b: b - r > 25,
+        body=lambda r, g, b: r - g > 60,
+        ramp=lambda c: (c[:, 0] - c[:, 1] > 40) & (c[:, 0] - c[:, 2] > 40),
+        lamp_rgb=(20, 20, 190), gamma=1.35,
+        # The bake painted disc, bar and well one grey: split them by shape.
+        # Centre x, y, radius, then depth of the disc face and of the bar,
+        # all in key heights from the lower back left corner.
+        socket=(0.304, 0.723, 0.111, 0.29, 0.33)),
+    # Gold only: the sprite's red-browns would turn the whole key bronze, and
+    # it has to read as YELLOW at a glance.
+    "YKEYA0": dict(
+        lamp=lambda r, g, b: (b - g > 50) & (r > 60),
+        body=lambda r, g, b: g - b > 40,
+        ramp=lambda c: (c[:, 0] - c[:, 2] > 100) & (c[:, 1] > 0.55 * c[:, 0]),
+        lamp_rgb=(185, 0, 180), gamma=1.35,
+        # The sprite has only a handful of golds: blend between them, or the
+        # shading breaks into ragged patches.
+        steps=24,
+        # Wide flat grooves have no cavity in the middle, so their floor is
+        # found by depth: x0, x1, y0, y1 of the grip and the floor's depth.
+        grooves=(0.225, 0.59, 0.12, 0.51, 0.246)),
+}
 
 
 def rotate(path_in, path_out, yaw_deg, stretch_x):
@@ -195,9 +228,11 @@ def main():
     p.add_argument("--lump", default="BKEYA0")
     p.add_argument("--yaw", type=float, default=270)
     p.add_argument("--stretch-x", type=float, default=1.08)
+    p.add_argument("--pin-lum", type=float, default=0)
     p.add_argument("--tris", type=int, default=16000)
     a = p.parse_args()
     raw, out, lump = Path(a.raw), Path(a.out), a.lump
+    key = KEYS[lump]
     work = out / "work"
     work.mkdir(parents=True, exist_ok=True)
     rotate(raw / f"{lump}.obj", work / f"{lump}.obj", a.yaw, a.stretch_x)
@@ -254,18 +289,37 @@ def main():
     dark = np.clip(cav / 0.012, -1, 1)          # + groove, - ridge
     shade = 0.04 + 0.42 * lam ** 1.6 + 0.32 * h ** 1.7 - 0.30 * np.maximum(dark, 0) \
         + 0.22 * np.maximum(-dark, 0)
-    shade = np.clip(shade, 0, 1)
+    if "grooves" in key:
+        x0, x1, y0, y1, floor = key["grooves"]
+        x, y, z = np.moveaxis((pos - lo) / size_y, -1, 0)
+        shade -= 0.30 * ((x > x0) & (x < x1) & (y > y0) & (y < y1)
+                         & (z < floor) & (nrm[..., 2] > 0.6))
+    shade = np.clip(shade, 0, 1) ** key["gamma"]
 
     bake = np.dstack([median_filter(bake[..., k], 11) for k in range(3)])
     r, g, b = bake[..., 0], bake[..., 1], bake[..., 2]
     lum = bake @ [.299, .587, .114]
-    lamp = (r > 120) & (r - b > 70)
-    body = (b - r > 40) & ~lamp
+    lamp = key["lamp"](r, g, b)
+    body = key["body"](r, g, b) & ~lamp
     grey = ~lamp & ~body
+    if "socket" in key:
+        cx, cy, rad, disc_z, bar_z = key["socket"]
+        x, y, z = np.moveaxis((pos - lo) / size_y, -1, 0)
+        on = np.hypot(x - cx, y - cy) < rad
+        lum[grey & (h > 0.4)] = 12
+        lum[grey & on & (z >= disc_z)] = 130
+        lum[grey & on & (z >= bar_z)] = 205
+    if a.pin_lum:
+        lum[grey & (h < 0.12)] = a.pin_lum
 
     pal = sprite_palette(lump).astype(int)
-    hue = pal[(pal[:, 2] - pal[:, 0] > 8)]
+    hue = pal[key["ramp"](pal)]
     ramp = hue[np.argsort(hue @ [.299, .587, .114])]
+    if "steps" in key:
+        at = np.linspace(0, len(ramp) - 1, key["steps"])
+        ramp = np.stack([np.interp(at, np.arange(len(ramp)), ramp[:, k])
+                         for k in range(3)], 1).round().astype(int)
+        pal = np.unique(np.r_[pal, ramp], axis=0)
     img = np.zeros((ATLAS, ATLAS, 3))
     img[body] = ramp[np.round(shade[body] * (len(ramp) - 1)).astype(int)]
     # disc and pins: the bake is far lighter than the sprite's steel
@@ -273,7 +327,7 @@ def main():
     small = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).resize((SIZE, SIZE), Image.BOX)
     arr = quantize(np.asarray(small.convert("RGBA")), pal.astype(np.uint8)).copy()
     lamp_s = np.asarray(Image.fromarray(lamp.astype(np.uint8) * 255).resize((SIZE, SIZE), Image.BOX)) > 127
-    arr[lamp_s, :3] = LAMP_DARK
+    arr[lamp_s, :3] = key["lamp_rgb"]
     arr[..., 3] = 255
     tex = Image.fromarray(arr)
     tex.save(out / f"{lump}_albedo.png")
@@ -287,7 +341,7 @@ def main():
     v = views[0].astype(float); ok = v[..., 3] > 0; nk = crop[..., 3] > 0
     print("lamp share %.4f" % lamp_s.mean())
     print("mean rgb mesh", v[ok][:, :3].mean(0).round(), "sprite", crop[nk][:, :3].mean(0).round())
-    print("blue std mesh %.0f sprite %.0f" % (v[ok][:, 2].std(), crop[nk][:, 2].std()))
+    print("std mesh", v[ok][:, :3].std(0).round(), "sprite", crop[nk][:, :3].std(0).round())
     compose(views, ["0", "35", "90", "180"], out / "panel.png")
 
 

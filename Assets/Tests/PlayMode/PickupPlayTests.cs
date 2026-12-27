@@ -246,6 +246,8 @@ namespace Doom.Stage3.PlayTests
                          2013, // soulsphere (single frame-A mesh)
                          2022, // invulnerability sphere (absent from E1 maps)
                          5,    // blue key
+                         13,   // red key
+                         6,    // yellow key
                      })
             {
                 Assert.That(ThingTable.TryGet(doomedNum, out var def), Is.True);
@@ -278,6 +280,8 @@ namespace Doom.Stage3.PlayTests
                     2013 => "SOULA0",
                     2022 => "PINVA0",
                     5 => "BKEYA0",
+                    13 => "RKEYA0",
+                    6 => "YKEYA0",
                     _ => null,
                 };
                 float heightUnits = def.Height;
@@ -351,14 +355,17 @@ namespace Doom.Stage3.PlayTests
                 "soulsphere skull ball should spin like the armor bonus");
             Object.Destroy(soulGo);
 
-            var keyGo = new GameObject("Spin_5",
-                typeof(MeshFilter), typeof(MeshRenderer));
-            var key = ExperimentalPickupModel.TryAttach(
-                keyGo, 5, worldScale, billboard: null);
-            Assert.That(key, Is.Not.Null);
-            Assert.That(key.SpinsForTest, Is.True,
-                "the key's mark is on one side only, so it has to come round");
-            Object.Destroy(keyGo);
+            foreach (int keyNum in new[] { 5, 13, 6 })
+            {
+                var keyGo = new GameObject("Spin_" + keyNum,
+                    typeof(MeshFilter), typeof(MeshRenderer));
+                var key = ExperimentalPickupModel.TryAttach(
+                    keyGo, keyNum, worldScale, billboard: null);
+                Assert.That(key, Is.Not.Null);
+                Assert.That(key.SpinsForTest, Is.True,
+                    "the key's mark is on one side only, so it has to come round");
+                Object.Destroy(keyGo);
+            }
 
             Quaternion bonusBefore =
                 bonusGo.transform.Find("Enhanced3DModel").rotation;

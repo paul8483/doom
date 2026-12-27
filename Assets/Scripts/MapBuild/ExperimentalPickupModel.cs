@@ -121,16 +121,20 @@ namespace Doom.MapBuild
                 // engraving stays dark; the A-D sheen animation is billboard-
                 // only like the soulsphere's laugh.
                 2022 => ResourceRoot + "PINVA0/PINVA0_emission",
-                // Blue key: its corner lamp blinks with S_BKEY (10+10 tics).
+                // Keycards: the corner lamp blinks with S_BKEY (10+10 tics).
                 5 => ResourceRoot + "BKEYA0/BKEYA0_emission",
+                13 => ResourceRoot + "RKEYA0/RKEYA0_emission",
+                6 => ResourceRoot + "YKEYA0/YKEYA0_emission",
                 _ => null,
             };
+            bool keycard = doomedNum == 5 || doomedNum == 13 || doomedNum == 6;
             bool gemBlink = doomedNum == 2018 || doomedNum == 2035
                 || doomedNum == 2028 || doomedNum == 2014 || doomedNum == 48
-                || doomedNum == 2013 || doomedNum == 2022 || doomedNum == 5;
+                || doomedNum == 2013 || doomedNum == 2022 || keycard;
             // Which animation frame is the mask's BRIGHT phase: the armor gem
-            // shines on A (frame 0), the barrel's lamps flash on B (frame 1).
-            int blinkBrightFrame = doomedNum == 2035 ? 1 : 0;
+            // shines on A (frame 0), the barrel's lamps flash on B (frame 1),
+            // and so does the yellow key's, unlike the other two keycards'.
+            int blinkBrightFrame = doomedNum == 2035 || doomedNum == 6 ? 1 : 0;
             // Sine pulse (MEDIA0 cross, BON2 glint) only; the gem-blink path
             // has its own fixed bright level. BON2: slower sine than MEDIA0
             // so the stripe flicker reads smooth.
@@ -146,7 +150,7 @@ namespace Doom.MapBuild
             if (doomedNum == 2035)
                 presentation.blinkAnimation = new PickupAnimation(
                     BarrelRules.IdleFrames, BarrelRules.IdleTics);
-            else if ((doomedNum == 2018 || doomedNum == 5) &&
+            else if ((doomedNum == 2018 || keycard) &&
                      PickupAnimationTable.TryGet(doomedNum, out var blinkAnim))
                 presentation.blinkAnimation = blinkAnim;
             presentation.brightFrame = blinkBrightFrame;
@@ -155,7 +159,7 @@ namespace Doom.MapBuild
             // face the camera (the skull ball reads best in motion). A key's
             // mark sits on one side only, so it has to come round too.
             presentation.spinYaw = doomedNum == 2015 || doomedNum == 2013
-                || doomedNum == 5;
+                || keycard;
             presentation.Init(
                 resource,
                 Mathf.Max(0.01f, heightUnits * worldScale),
@@ -176,7 +180,9 @@ namespace Doom.MapBuild
         {
             switch (doomedNum)
             {
-                case 5: return 21f;    // BKEYA0 (collision 16; patch is taller)
+                case 5:                // BKEYA0 (collision 16; patches are taller)
+                case 13:               // RKEYA0
+                case 6: return 21f;    // YKEYA0
                 case 2007: return 12f; // CLIPA0
                 case 2008: return 10f; // SHELA0
                 case 2010: return 24f; // ROCKA0
@@ -306,8 +312,14 @@ namespace Doom.MapBuild
                     resource = ResourceRoot + "ELECA0/ELECA0";
                     return true;
                 case 5:
-                    // Blue key: mesh and textures from Tools/make_key_model.py.
+                    // Keycards: meshes and textures from Tools/make_key_model.py.
                     resource = ResourceRoot + "BKEYA0/BKEYA0";
+                    return true;
+                case 13:
+                    resource = ResourceRoot + "RKEYA0/RKEYA0";
+                    return true;
+                case 6:
+                    resource = ResourceRoot + "YKEYA0/YKEYA0";
                     return true;
                 case 2013:
                     // Soulsphere: single frame-A mesh — the laugh morph A-D

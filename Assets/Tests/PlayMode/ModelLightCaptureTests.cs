@@ -198,6 +198,30 @@ namespace Doom.Stage3.PlayTests
                     m.SetFloat("_Blink", 1f - m.GetFloat("_Blink"));
             yield return Shoot(cam, at,
                 Quaternion.Euler(0f, -25f, 0f) * view, "key-blink");
+
+            // The other two on the same spot, by the same light.
+            key.gameObject.SetActive(false);
+            foreach (int num in new[] { 13, 6 })
+            {
+                var go = new GameObject("Key" + num, typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.position = key.transform.position;
+                var model = ExperimentalPickupModel.TryAttach(go, num, Scale, null);
+                Transform root = go.transform.Find("Enhanced3DModel");
+                yield return null; // its first Update applies the saved settings
+                foreach (float dark in new[] { 0f, 1f })
+                {
+                    model.SetEnhancedForTest(true);
+                    root.rotation = Quaternion.identity;
+                    foreach (var r in root.GetComponentsInChildren<Renderer>())
+                        foreach (var m in r.sharedMaterials)
+                            m.SetFloat("_Blink", 1f - dark);
+                    yield return Shoot(cam, at,
+                        Quaternion.Euler(0f, -25f, 0f) * view, $"key{num}-{(dark > 0f ? "dark" : "lit")}");
+                }
+                yield return Shoot(cam, at,
+                    Quaternion.Euler(0f, 155f, 0f) * view, $"key{num}-back");
+                Object.Destroy(go);
+            }
         }
 
         static IEnumerator Shoot(Camera cam, Vector3 target, Vector3 offset, string name)
