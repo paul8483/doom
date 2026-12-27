@@ -18,6 +18,7 @@ namespace Doom.MapBuild
         float frameLeft;
         bool exploding;
         int explodeIndex;
+        Rendering.ProjectileLight flightLight;
 
         public static void Launch(
             SpriteCache cache, float worldScale, DoomRandom rng,
@@ -68,6 +69,8 @@ namespace Doom.MapBuild
             rocket.ownerRoot = ownerRoot;
             rocket.castRadius = RocketRules.RadiusDoom * worldScale;
             rocket.flyIndex = flyIndex;
+            rocket.flightLight = Rendering.ProjectileLight.Attach(
+                go, Rendering.ProjectileLightKind.Rocket, worldScale);
             rocket.frameLeft = remainingLife > 0f
                 ? remainingLife
                 : RocketRules.FlyTics[flyIndex] / 35f;
@@ -171,6 +174,7 @@ namespace Doom.MapBuild
                 transform.position, worldScale, null, DamageSource.Player(),
                 RocketRules.SplashDamage, RocketRules.SplashRadiusDoom);
 
+            flightLight.Impact();
             exploding = true;
             explodeIndex = 0;
             velocity = Vector3.zero;

@@ -21,6 +21,7 @@ namespace Doom.MapBuild
         int explodeIndex;
         bool sprayApplied;
         float impactElapsed;
+        Rendering.ProjectileLight flightLight;
 
         public static void Launch(
             SpriteCache cache, float worldScale, DoomRandom rng,
@@ -92,6 +93,10 @@ namespace Doom.MapBuild
             ball.castRadius = BfgRules.RadiusDoom * worldScale;
             ball.phase = phase;
             ball.flyIndex = flyIndex;
+            // A ball restored mid-explosion has already spent its flash.
+            if (phase == ProjectilePhase.Flying)
+                ball.flightLight = Rendering.ProjectileLight.Attach(
+                    go, Rendering.ProjectileLightKind.Bfg, worldScale);
             ball.explodeIndex = explodeIndex;
             ball.sprayApplied = sprayApplied;
             ball.impactElapsed = impactElapsed;
@@ -195,6 +200,7 @@ namespace Doom.MapBuild
 
             sound?.PlayAt(BfgRules.ExplodeSound, transform.position);
 
+            if (flightLight != null) flightLight.Impact();
             phase = ProjectilePhase.Exploding;
             explodeIndex = 0;
             impactElapsed = 0f;

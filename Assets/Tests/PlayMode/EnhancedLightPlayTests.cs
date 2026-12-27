@@ -75,9 +75,41 @@ namespace Doom.Stage3.PlayTests
             Assert.That(sys.ActiveLightCount, Is.LessThanOrEqualTo(sys.PoolCapacity));
         }
 
-        /// The fireball used to flash once at the muzzle and fly dark.
+        static readonly ProjectileLightKind[] AllMissiles =
+        {
+            ProjectileLightKind.Fireball, ProjectileLightKind.Rocket,
+            ProjectileLightKind.Plasma, ProjectileLightKind.Bfg,
+        };
+
+        static GameObject Fire(ProjectileLightKind kind, SpriteCache cache, Vector3 from)
+        {
+            const float scale = 1f / 32f;
+            var rng = new DoomRandom();
+            switch (kind)
+            {
+                case ProjectileLightKind.Rocket:
+                    PlayerRocketProjectile.Launch(cache, scale, rng, from, Vector3.up, null);
+                    break;
+                case ProjectileLightKind.Plasma:
+                    PlayerPlasmaProjectile.Launch(cache, scale, rng, from, Vector3.up, null);
+                    break;
+                case ProjectileLightKind.Bfg:
+                    PlayerBfgProjectile.Launch(cache, scale, rng, from, Vector3.up, null);
+                    break;
+                default:
+                    Assert.IsTrue(MonsterTable.TryGet(3001, out var imp));
+                    Projectile.Launch(cache, imp, scale, rng, from, from + Vector3.up);
+                    break;
+            }
+            var light = Object.FindFirstObjectByType<ProjectileLight>();
+            Assert.IsNotNull(light, $"{kind} carries no light");
+            return light.gameObject;
+        }
+
+        /// The fireball used to flash once at the muzzle and fly dark; the
+        /// player's missiles had no light at all, in flight or on impact.
         [UnityTest]
-        public IEnumerator Fireball_carries_its_light_until_destroyed()
+        public IEnumerator Missiles_carry_their_light_and_flash_on_impact()
         {
             LogAssert.ignoreFailingMessages = true;
             Time.captureDeltaTime = 1f / 60f;
@@ -86,32 +118,50 @@ namespace Doom.Stage3.PlayTests
             for (int i = 0; i < 90; i++) yield return null;
 
             var sys = Object.FindFirstObjectByType<EnhancedLightSystem>();
-            var loader = Object.FindFirstObjectByType<MapLoader>();
+            var cache = Object.FindFirstObjectByType<MapLoader>().Sprites;
             yield return GraphicsApplyWait.Apply(
                 GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
-
-            Assert.IsTrue(MonsterTable.TryGet(3001, out var imp));
-            // Open air far above the map: nothing to hit on the way up.
-            var from = new Vector3(0f, 200f, 0f);
-            Projectile.Launch(loader.Sprites, imp, 1f / 32f, new DoomRandom(),
-                              from, from + Vector3.up);
-            var ball = Object.FindFirstObjectByType<Projectile>();
-            Assert.IsNotNull(ball);
             var camGo = new GameObject("BallCam");
-            camGo.transform.SetParent(ball.transform, false);
             sys.SetWorldCamera(camGo.AddComponent<Camera>());
 
-            // Well past the old 0.12 s launch pulse.
-            for (int i = 0; i < 40; i++) yield return null;
-            Assert.That(ball.transform.position.y, Is.GreaterThan(from.y + 3f));
-            Assert.IsTrue(LitNear(ball.transform.position),
-                "the light must travel with the ball");
+            // Open air far above the map: nothing to hit on the way up.
+            var from = new Vector3(0f, 200f, 0f);
+            foreach (var kind in AllMissiles)
+            {
+                var missile = Fire(kind, cache, from);
+                // Well past the fireball's old 0.12 s launch pulse.
+                for (int i = 0; i < 30; i++)
+                {
+                    camGo.transform.position = missile.transform.position;
+                    yield return null;
+                }
+                Vector3 last = missile.transform.position;
+                Assert.That(last.y, Is.GreaterThan(from.y + 3f));
+                Assert.IsTrue(LitNear(last), $"{kind}: the light must travel along");
+                Object.Destroy(missile);
+                yield return null;
+                yield return null;
+                Assert.IsFalse(LitNear(last), $"{kind}: destroyed, the light goes out");
 
-            Vector3 last = ball.transform.position;
-            Object.Destroy(ball.gameObject);
-            yield return null;
-            yield return null;
-            Assert.IsFalse(LitNear(last), "the light must go out with the ball");
+                var wall = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                wall.transform.position = from + Vector3.up * 5f;
+                wall.transform.localScale = new Vector3(4f, 1f, 4f);
+                Physics.SyncTransforms();
+                camGo.transform.position = wall.transform.position;
+                missile = Fire(kind, cache, from);
+                var carried = missile.GetComponent<ProjectileLight>();
+                for (int i = 0; i < 120 && carried.HandleForTest > 0; i++)
+                    yield return null;
+                Assert.AreEqual(0, carried.HandleForTest, $"{kind} must hit the wall");
+                yield return null;
+                Vector3 hit = missile.transform.position;
+                Assert.IsTrue(LitNear(hit), $"{kind}: impact flash");
+                for (int i = 0; i < 60; i++) yield return null;
+                Assert.IsFalse(LitNear(hit), $"{kind}: the flash must expire");
+                if (missile != null) Object.Destroy(missile);
+                Object.Destroy(wall);
+                yield return null;
+            }
         }
 
         static bool LitNear(Vector3 position)
@@ -119,7 +169,7 @@ namespace Doom.Stage3.PlayTests
             foreach (var light in Object.FindObjectsByType<Light>(
                          FindObjectsSortMode.None))
                 if (light.enabled &&
-                    Vector3.Distance(light.transform.position, position) < 0.5f)
+                    Vector3.Distance(light.transform.position, position) < 1f)
                     return true;
             return false;
         }

@@ -20,12 +20,7 @@ namespace Doom.MapBuild
         SoundSystem sound;
         int typeEdNum;
         ExperimentalProjectileModel model;
-        // The system the handle belongs to: a reload replaces Instance, and an
-        // old handle must not release a light of the new one.
-        Rendering.EnhancedLightSystem lights;
-        int flightLight;
-
-        public int FlightLightForTest => flightLight;
+        Rendering.ProjectileLight flightLight;
 
         int flyIdx;
         float flyLeft;
@@ -91,9 +86,8 @@ namespace Doom.MapBuild
             p.model = ExperimentalProjectileModel.TryAttach(
                 go, cache, def.MissileSprite, def.MissileFlyFrames, worldScale, bb);
 
-            p.lights = Rendering.EnhancedLightSystem.Instance;
-            if (p.lights != null)
-                p.flightLight = p.lights.RegisterProjectile(go.transform, worldScale);
+            p.flightLight = Rendering.ProjectileLight.Attach(
+                go, Rendering.ProjectileLightKind.Fireball, worldScale);
 
             var registry = WorldStateRegistry.Instance;
             if (registry != null)
@@ -126,15 +120,8 @@ namespace Doom.MapBuild
                 life);
         }
 
-        void ReleaseFlightLight()
-        {
-            if (lights != null && flightLight > 0) lights.Release(flightLight);
-            flightLight = 0;
-        }
-
         void OnDestroy()
         {
-            ReleaseFlightLight();
             var id = GetComponent<RuntimeEntityIdentity>();
             if (id != null && WorldStateRegistry.Instance != null)
                 WorldStateRegistry.Instance.UnregisterSpawned(id.SpawnId);
@@ -191,9 +178,7 @@ namespace Doom.MapBuild
 
             // Presentation only — after damage attribution. The impact flash
             // takes over from the light the missile carried.
-            ReleaseFlightLight();
-            Rendering.EnhancedLightSystem.Instance?.PulseProjectile(
-                transform.position, worldScale, impact: true);
+            flightLight.Impact();
             Rendering.ParticleEffectPool.Instance?.Pulse(
                 Rendering.EffectKind.Explosion, transform.position, worldScale);
 

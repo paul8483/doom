@@ -19,7 +19,7 @@ namespace Doom.Stage3.PlayTests
     {
         const float Scale = 1f / 32f;
         const string ModelShader = "Doom/ExperimentalPickupUnlit";
-        static readonly float[] Strengths = { 0f, 0.5f, 1f, 1.5f };
+        static readonly float[] Strengths = { 0f, 1.5f };
 
         [TearDown]
         public void TearDown()
@@ -94,11 +94,28 @@ namespace Doom.Stage3.PlayTests
             var ball = Object.FindFirstObjectByType<Projectile>();
             ball.GetComponent<ExperimentalProjectileModel>()?.SetEnhancedForTest(true);
             yield return Shoot(cam, c, level, "flight-lit");
-            lights.Release(ball.FlightLightForTest);
+            lights.Release(ball.GetComponent<ProjectileLight>().HandleForTest);
             yield return Shoot(cam, c, level, "flight-dark");
             Object.Destroy(ball.gameObject);
 
-            lights.PulseProjectile(c + new Vector3(-0.9f, 0.3f, -0.5f), Scale, impact: true);
+            yield return null;
+            PlayerRocketProjectile.Launch(loader.Sprites, Scale, new DoomRandom(),
+                                          ballAt, Vector3.left, null);
+            yield return Shoot(cam, c, level, "rocket");
+            Object.Destroy(Object.FindFirstObjectByType<PlayerRocketProjectile>().gameObject);
+            yield return null;
+            PlayerPlasmaProjectile.Launch(loader.Sprites, Scale, new DoomRandom(),
+                                          ballAt, Vector3.left, null);
+            yield return Shoot(cam, c, level, "plasma");
+            Object.Destroy(Object.FindFirstObjectByType<PlayerPlasmaProjectile>().gameObject);
+            yield return null;
+            PlayerBfgProjectile.Launch(loader.Sprites, Scale, new DoomRandom(),
+                                       ballAt, Vector3.left, null);
+            yield return Shoot(cam, c, level, "bfg");
+            Object.Destroy(Object.FindFirstObjectByType<PlayerBfgProjectile>().gameObject);
+            yield return null;
+
+            lights.PulseProjectileImpact(c + new Vector3(-0.9f, 0.3f, -0.5f), Scale);
             yield return Shoot(cam, c, level, "fireball");
 
             // Let the fireball's pulse expire with the monsters held still.

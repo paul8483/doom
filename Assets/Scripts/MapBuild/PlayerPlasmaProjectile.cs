@@ -18,6 +18,7 @@ namespace Doom.MapBuild
         float frameLeft;
         bool exploding;
         int explodeIndex;
+        Rendering.ProjectileLight flightLight;
 
         public static void Launch(
             SpriteCache cache, float worldScale, DoomRandom rng,
@@ -68,6 +69,8 @@ namespace Doom.MapBuild
             bolt.ownerRoot = ownerRoot;
             bolt.castRadius = PlasmaRules.RadiusDoom * worldScale;
             bolt.flyIndex = flyIndex;
+            bolt.flightLight = Rendering.ProjectileLight.Attach(
+                go, Rendering.ProjectileLightKind.Plasma, worldScale);
             bolt.frameLeft = remainingLife > 0f
                 ? remainingLife
                 : PlasmaRules.FlyTics[flyIndex] / 35f;
@@ -167,6 +170,7 @@ namespace Doom.MapBuild
 
             sound?.PlayAt(PlasmaRules.ExplodeSound, transform.position);
 
+            flightLight.Impact();
             exploding = true;
             explodeIndex = 0;
             velocity = Vector3.zero;

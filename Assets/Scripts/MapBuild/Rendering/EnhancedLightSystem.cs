@@ -136,20 +136,10 @@ namespace Doom.MapBuild.Rendering
                 float.PositiveInfinity);
         }
 
-        /// A missile in flight carries its light until impact or destruction
-        /// (the launch pulse alone stayed at the muzzle, so the ball flew dark).
-        /// Release the returned handle.
-        public int RegisterProjectile(Transform projectile, float worldScale) =>
-            AddEntry(
-                projectile.position,
-                projectile,
-                default,
-                new Color(1f, 0.55f, 0.2f),
-                intensity: 2.2f,
-                range: 144f * worldScale,
-                importance: 1.2f,
-                wantsShadow: false,
-                expiresAt: float.PositiveInfinity);
+        /// A light that rides a moving object until Release(handle).
+        public int RegisterFollowing(
+            Transform follow, EnhancedEmissionDef def, float worldScale) =>
+            RegisterSticky(follow.position, def, worldScale, follow);
 
         public void Release(int handle)
         {
@@ -195,16 +185,16 @@ namespace Doom.MapBuild.Rendering
                 wantsShadow: false);
         }
 
-        public void PulseProjectile(Vector3 position, float worldScale, bool impact)
+        public void PulseProjectileImpact(Vector3 position, float worldScale)
         {
             Pulse(
                 position,
-                impact ? new Color(1f, 0.45f, 0.15f) : new Color(1f, 0.55f, 0.2f),
-                intensity: impact ? 2.5f : 1.4f,
-                range: (impact ? 128f : 80f) * worldScale,
-                durationSeconds: impact ? 0.35f : 0.12f,
-                importance: impact ? 1.3f : 0.9f,
-                wantsShadow: impact);
+                new Color(1f, 0.45f, 0.15f),
+                intensity: 2.5f,
+                range: 128f * worldScale,
+                durationSeconds: 0.35f,
+                importance: 1.3f,
+                wantsShadow: true);
         }
 
         public void PulseExplosion(Vector3 position, float worldScale)
