@@ -284,7 +284,12 @@ namespace Doom.Stage3.PlayTests
             Enhanced3D(memory, display);
             yield return null;
 
-            var model = Object.FindAnyObjectByType<ExperimentalStaticFireModel>();
+            // E1M2 has candelabra on the same component: pick by thing type.
+            ExperimentalStaticFireModel model = null;
+            foreach (var candidate in Object.FindObjectsByType<ExperimentalStaticFireModel>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (candidate.GetComponent<MapThingIdentity>()?.DoomEdNum == 34)
+                    model = candidate;
             Assert.That(model, Is.Not.Null, "E1M2 places one candle");
             model.SetEnhancedForTest(true);
             yield return null;

@@ -121,11 +121,13 @@ namespace Doom.MapBuild
                 // engraving stays dark; the A-D sheen animation is billboard-
                 // only like the soulsphere's laugh.
                 2022 => ResourceRoot + "PINVA0/PINVA0_emission",
+                // Blue key: its corner lamp blinks with S_BKEY (10+10 tics).
+                5 => ResourceRoot + "BKEYA0/BKEYA0_emission",
                 _ => null,
             };
             bool gemBlink = doomedNum == 2018 || doomedNum == 2035
                 || doomedNum == 2028 || doomedNum == 2014 || doomedNum == 48
-                || doomedNum == 2013 || doomedNum == 2022;
+                || doomedNum == 2013 || doomedNum == 2022 || doomedNum == 5;
             // Which animation frame is the mask's BRIGHT phase: the armor gem
             // shines on A (frame 0), the barrel's lamps flash on B (frame 1).
             int blinkBrightFrame = doomedNum == 2035 ? 1 : 0;
@@ -137,21 +139,23 @@ namespace Doom.MapBuild
             // The blink phase source: pickups sit in PickupAnimationTable, but
             // the barrel's cadence lives in BarrelRules (ThingSpawner drives
             // its billboard from there too, so mesh and billboard stay in step).
-            // Only the armor gem and the barrel actually BLINK; the lamp and
+            // Only the armor gem, the key lamp and the barrel BLINK; the lamp and
             // the health bonus glow steady, so their blinkAnimation stays null
             // even when the thing has a PickupAnimationTable entry (2014 does —
             // the billboard's star-glint frames are not a glow cadence).
             if (doomedNum == 2035)
                 presentation.blinkAnimation = new PickupAnimation(
                     BarrelRules.IdleFrames, BarrelRules.IdleTics);
-            else if (doomedNum == 2018 &&
+            else if ((doomedNum == 2018 || doomedNum == 5) &&
                      PickupAnimationTable.TryGet(doomedNum, out var blinkAnim))
                 presentation.blinkAnimation = blinkAnim;
             presentation.brightFrame = blinkBrightFrame;
             // Armor bonus and soulsphere: their facing comes from the thing's
             // WAD angle (random for items) — spin slowly instead of trying to
-            // face the camera (the skull ball reads best in motion).
-            presentation.spinYaw = doomedNum == 2015 || doomedNum == 2013;
+            // face the camera (the skull ball reads best in motion). A key's
+            // mark sits on one side only, so it has to come round too.
+            presentation.spinYaw = doomedNum == 2015 || doomedNum == 2013
+                || doomedNum == 5;
             presentation.Init(
                 resource,
                 Mathf.Max(0.01f, heightUnits * worldScale),
@@ -172,6 +176,7 @@ namespace Doom.MapBuild
         {
             switch (doomedNum)
             {
+                case 5: return 21f;    // BKEYA0 (collision 16; patch is taller)
                 case 2007: return 12f; // CLIPA0
                 case 2008: return 10f; // SHELA0
                 case 2010: return 24f; // ROCKA0
@@ -299,6 +304,10 @@ namespace Doom.MapBuild
                     // Tall techno pillar; patch height (128) equals the mobjinfo
                     // collision height, so SpriteHeightPx needs no override.
                     resource = ResourceRoot + "ELECA0/ELECA0";
+                    return true;
+                case 5:
+                    // Blue key: mesh and textures from Tools/make_key_model.py.
+                    resource = ResourceRoot + "BKEYA0/BKEYA0";
                     return true;
                 case 2013:
                     // Soulsphere: single frame-A mesh — the laugh morph A-D

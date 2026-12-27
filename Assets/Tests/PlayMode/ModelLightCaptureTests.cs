@@ -156,6 +156,50 @@ namespace Doom.Stage3.PlayTests
             }
         }
 
+        /// The E1M2 blue key: the sprite, then the mesh all round, lamp on/off.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_blue_key()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M2";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var spot = new Vector2(1504f * Scale, -960f * Scale);
+            ExperimentalPickupModel key = null;
+            foreach (var m in Object.FindObjectsByType<ExperimentalPickupModel>(
+                         FindObjectsSortMode.None))
+            {
+                var p = new Vector2(m.transform.position.x, m.transform.position.z);
+                if ((p - spot).magnitude < 0.1f) key = m;
+            }
+            Assert.IsNotNull(key, "E1M2 blue key");
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            if (pc != null) pc.enabled = false;
+            Time.timeScale = 0f;
+            var cam = Camera.main;
+            cam.fieldOfView = 40f;
+            Vector3 at = key.transform.position + Vector3.up * 0.33f;
+            Transform mesh = key.transform.Find("Enhanced3DModel");
+            var view = new Vector3(0f, 0.35f, 1.5f);
+            key.SetEnhancedForTest(false);
+            yield return Shoot(cam, at, view, "key-sprite");
+            key.SetEnhancedForTest(true);
+            mesh.rotation = Quaternion.identity;
+            for (int i = 0; i < 4; i++)
+            {
+                yield return Shoot(cam, at,
+                    Quaternion.Euler(0f, 90f * i - 25f, 0f) * view, $"key{i}");
+            }
+            foreach (var r in mesh.GetComponentsInChildren<Renderer>())
+                foreach (var m in r.sharedMaterials)
+                    m.SetFloat("_Blink", 1f - m.GetFloat("_Blink"));
+            yield return Shoot(cam, at,
+                Quaternion.Euler(0f, -25f, 0f) * view, "key-blink");
+        }
+
         static IEnumerator Shoot(Camera cam, Vector3 target, Vector3 offset, string name)
         {
             cam.transform.position = target + offset;
