@@ -1,4 +1,7 @@
-"""Emission mask for BON1A0: the green glass body glows, the iron straps,
+"""SUPERSEDED by make_flask_model.py, which writes the mask itself - do not run
+over the current asset. Kept as the record of the old bake's recipe.
+
+Emission mask for BON1A0: the green glass body glows, the iron straps,
 collar, base and the dull cap stay dark. Same instrument as the barrel/lamp
 masks — zones from MESH height, color decides within the zone (the cap is
 also green, so it is excluded by height).

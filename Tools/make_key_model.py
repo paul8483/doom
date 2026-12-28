@@ -151,7 +151,7 @@ def surface_nets(field):
     return verts, np.concatenate(faces)
 
 
-def solid(verts, tris, cells=240):
+def solid(verts, tris, cells=240, samples=4_000_000):
     """Rebuild the reconstruction as one watertight solid. Its own mesh is
     thousands of cracked shells, and every decimator tears those open."""
     lo = verts.min(0)
@@ -159,7 +159,7 @@ def solid(verts, tris, cells=240):
     a, b, c = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
     area = np.linalg.norm(np.cross(b - a, c - a), axis=1) / 2
     rng = np.random.default_rng(1)
-    pick = rng.choice(len(tris), 4_000_000, p=area / area.sum())
+    pick = rng.choice(len(tris), samples, p=area / area.sum())
     u, w = rng.random((2, len(pick)))
     flip = u + w > 1
     u[flip], w[flip] = 1 - u[flip], 1 - w[flip]

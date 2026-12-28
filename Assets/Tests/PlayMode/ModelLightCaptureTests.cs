@@ -224,6 +224,63 @@ namespace Doom.Stage3.PlayTests
             }
         }
 
+        /// One pickup for its own gate: the sprite, then the mesh all round.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_health_bonus() =>
+            CapturePickup("E1M1", "BON1A0", "flask", 0.2f, new Vector3(0f, 0.45f, 0.95f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_soulsphere() =>
+            CapturePickup("E1M2", "SOULA0", "soul", 0.39f, new Vector3(0f, 0.35f, 1.7f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_floor_lamp() =>
+            CapturePickup("E1M2", "COLUA0", "lamp", 0.8f, new Vector3(0f, 0.35f, 2.6f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_techno_pillar_low() =>
+            CapturePickup("E1M2", "ELECA0", "eleclow", 1.0f, new Vector3(0f, 0.3f, 2.4f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_techno_pillar_high() =>
+            CapturePickup("E1M2", "ELECA0", "elechigh", 2.6f, new Vector3(0f, -0.4f, 2.6f));
+
+        static IEnumerator CapturePickup(
+            string map, string lump, string label, float up, Vector3 view)
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = map;
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            ExperimentalPickupModel flask = null;
+            foreach (var m in Object.FindObjectsByType<ExperimentalPickupModel>(
+                         FindObjectsSortMode.InstanceID))
+                foreach (var f in m.GetComponentsInChildren<MeshFilter>(true))
+                    if (flask == null && f.gameObject != m.gameObject &&
+                        f.GetComponent<Renderer>().sharedMaterial.mainTexture is Texture t &&
+                        t.name == lump + "_albedo")
+                        flask = m;
+            Assert.IsNotNull(flask, map + " " + lump);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            if (pc != null) pc.enabled = false;
+            Time.timeScale = 0f;
+            var cam = Camera.main;
+            cam.fieldOfView = 40f;
+            Vector3 at = flask.transform.position + Vector3.up * up;
+            Transform mesh = flask.transform.Find("Enhanced3DModel");
+            flask.SetEnhancedForTest(false);
+            yield return Shoot(cam, at, view, label + "-sprite");
+            flask.SetEnhancedForTest(true);
+            mesh.rotation = Quaternion.identity;
+            for (int i = 0; i < 4; i++)
+                yield return Shoot(cam, at,
+                    Quaternion.Euler(0f, 90f * i - 25f, 0f) * view, $"{label}{i}");
+            yield return Shoot(cam, at, view * 2.5f, label + "-far");
+        }
+
         static IEnumerator Shoot(Camera cam, Vector3 target, Vector3 offset, string name)
         {
             cam.transform.position = target + offset;

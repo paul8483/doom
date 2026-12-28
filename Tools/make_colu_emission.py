@@ -1,4 +1,7 @@
-"""Emission mask for COLUA0: the amber luminous cylinder + the head's
+"""SUPERSEDED by make_lamp_model.py, which writes the mask itself - do not run
+over the current asset. Kept as the record of the old bake's recipe.
+
+Emission mask for COLUA0: the amber luminous cylinder + the head's
 indicator lights. Same instrument as make_bar1_emission.py — zones come from
 MESH height (the UV atlas is not spatial), color decides within a zone. The
 brass accents share the warm hue but are darker and browner, so the color

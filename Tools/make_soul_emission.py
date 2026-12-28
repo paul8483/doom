@@ -1,4 +1,7 @@
-"""Emission mask for SOULA0: the golden shell glows steady, the skull's
+"""SUPERSEDED by make_soul_model.py, which writes the mask itself - do not run
+over the current asset. Kept as the record of the old bake's recipe.
+
+Emission mask for SOULA0: the golden shell glows steady, the skull's
 recesses (eye sockets, nasal cavity, mouth interior) stay dark.
 
 Unlike COLU/ELEC no mesh-height zone is needed — the split is purely
