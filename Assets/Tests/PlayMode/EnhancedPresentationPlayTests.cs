@@ -6,6 +6,7 @@ using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
 using Doom.Game;
 using Doom.Graphics;
+using Doom.Things;
 using Doom.MapBuild;
 using Doom.MapBuild.Rendering;
 using Doom.Wad;
@@ -137,11 +138,25 @@ namespace Doom.Stage3.PlayTests
             be.Init(bb, col, cache: null, worldScale: 1f / 32f, sound: null);
             eh.SetBarrel(be);
 
-            eh.TakeDamage(1, DamageSource.Player());
+            // The intact 3D barrel only ever grows, then hands over to BEXP C:
+            // BEXP A/B are a whole barrel at the smaller sprite size.
+            Time.captureDeltaTime = 1f / 60f;
             yield return null;
+            float height = presentation.ModelHeight, first = height;
+            eh.TakeDamage(1, DamageSource.Player());
+            for (int i = 0; i < 60 && presentation.ModelVisible; i++)
+            {
+                Assert.That(presentation.ModelHeight,
+                    Is.GreaterThanOrEqualTo(height - 1e-4f));
+                height = presentation.ModelHeight;
+                yield return null;
+            }
+            Time.captureDeltaTime = 0f;
+            Assert.That(height, Is.GreaterThan(first * 1.1f), "the barrel swelled");
+            Assert.That(bb.CurrentFrame, Is.EqualTo(BarrelRules.BurstFrames[0]));
 
             Assert.That(presentation.ModelVisible, Is.False,
-                "mesh hidden after explode");
+                "mesh hidden after the swell");
             Assert.That(mr.enabled, Is.True, "BEXP on billboard");
             Assert.That(bb.enabled, Is.True);
 

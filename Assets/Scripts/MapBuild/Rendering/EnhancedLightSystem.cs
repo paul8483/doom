@@ -25,6 +25,7 @@ namespace Doom.MapBuild.Rendering
             public float Importance;
             public bool WantsShadow;
             public float ExpiresAt;
+            public float FadeSeconds; // 0 = full strength until it expires
             public bool Alive;
         }
 
@@ -209,6 +210,16 @@ namespace Doom.MapBuild.Rendering
                 wantsShadow: true);
         }
 
+        /// Barrel burst: brighter and wider than a missile's flash, and it dies
+        /// away instead of switching off.
+        public void PulseBarrel(Vector3 position, float worldScale)
+        {
+            const float seconds = 0.6f;
+            AddEntry(position, null, default, new Color(1f, 0.55f, 0.2f),
+                     7f, 288f * worldScale, 1.7f, true,
+                     Time.time + seconds, seconds);
+        }
+
         int AddEntry(
             Vector3 position,
             Transform follow,
@@ -218,7 +229,8 @@ namespace Doom.MapBuild.Rendering
             float range,
             float importance,
             bool wantsShadow,
-            float expiresAt)
+            float expiresAt,
+            float fadeSeconds = 0f)
         {
             int handle = nextHandle++;
             // Reuse dead slots to avoid unbounded list growth after warm-up stress.
@@ -237,6 +249,7 @@ namespace Doom.MapBuild.Rendering
                     Importance = importance,
                     WantsShadow = wantsShadow,
                     ExpiresAt = expiresAt,
+                    FadeSeconds = fadeSeconds,
                     Alive = true,
                 };
                 return handle;
@@ -254,6 +267,7 @@ namespace Doom.MapBuild.Rendering
                 Importance = importance,
                 WantsShadow = wantsShadow,
                 ExpiresAt = expiresAt,
+                FadeSeconds = fadeSeconds,
                 Alive = true,
             });
             return handle;
@@ -319,7 +333,9 @@ namespace Doom.MapBuild.Rendering
                 var e = entries[candToEntry[candIdx]];
                 framePos[frameCount] = e.Position;
                 frameColor[frameCount] = e.Color;
-                frameIntensity[frameCount] = e.Intensity;
+                float left = e.FadeSeconds > 0f
+                    ? Mathf.Clamp01((e.ExpiresAt - now) / e.FadeSeconds) : 1f;
+                frameIntensity[frameCount] = e.Intensity * left * left;
                 frameRange[frameCount] = e.Range;
                 frameShadow[frameCount] = shadowSet[candIdx];
                 frameCount++;

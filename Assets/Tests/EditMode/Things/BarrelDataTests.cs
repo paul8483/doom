@@ -25,6 +25,18 @@ namespace Doom.Things.Tests
         }
 
         [Test]
+        public void Blast_tic_matches_frame_D_and_falls_inside_the_enhanced_burst()
+        {
+            int tic = 0;
+            for (int i = 0; i < BarrelRules.ExplodeFrameIndex; i++)
+                tic += BarrelRules.ExplodeTics[i];
+            Assert.That(BarrelRules.BlastTic, Is.EqualTo(tic));
+            int end = BarrelRules.SwellTics;
+            foreach (int t in BarrelRules.BurstTics) end += t;
+            Assert.That(BarrelRules.BlastTic, Is.InRange(BarrelRules.SwellTics, end));
+        }
+
+        [Test]
         public void BEXP_frames_resolve_in_freedoom()
         {
             using var wad = WadFile.Open(FreedoomPath);

@@ -29,6 +29,18 @@ namespace Doom.MapBuild
         bool spinYaw;
         const float SpinDegreesPerSecond = 45f;
 
+        // Blur sphere: one face on a plain ball. The sprite always shows it, so
+        // the mesh turns after the player instead of spinning it out of sight.
+        bool facesCamera;
+        Transform viewer;
+
+        // Computer map: one mesh, an albedo per sprite frame (screen + lights).
+        Texture2D[] frameAlbedos;
+        int lastFrame = -1;
+
+        public Texture ShownAlbedoForTest =>
+            ownedMaterials.Count > 0 ? ownedMaterials[0].mainTexture : null;
+        public bool FacesCameraForTest => facesCamera;
         public bool SpinsForTest => spinYaw;
 
         public override bool HasModel => modelRoot != null;
@@ -153,13 +165,24 @@ namespace Doom.MapBuild
             else if ((doomedNum == 2018 || keycard) &&
                      PickupAnimationTable.TryGet(doomedNum, out var blinkAnim))
                 presentation.blinkAnimation = blinkAnim;
+            else if (doomedNum == 2026 &&
+                     PickupAnimationTable.TryGet(doomedNum, out var mapAnim))
+            {
+                presentation.blinkAnimation = mapAnim;
+                presentation.frameAlbedos = new Texture2D[4];
+                for (int i = 0; i < 4; i++)
+                    presentation.frameAlbedos[i] = Resources.Load<Texture2D>(
+                        $"{ResourceRoot}PMAPA0/PMAP{(char)('A' + i)}0_albedo");
+            }
             presentation.brightFrame = blinkBrightFrame;
             // Armor bonus and soulsphere: their facing comes from the thing's
             // WAD angle (random for items) — spin slowly instead of trying to
             // face the camera (the skull ball reads best in motion). A key's
-            // mark sits on one side only, so it has to come round too.
+            // mark sits on one side only, so it has to come round too, and so
+            // does the computer map's screen.
             presentation.spinYaw = doomedNum == 2015 || doomedNum == 2013
-                || keycard;
+                || doomedNum == 2026 || keycard;
+            presentation.facesCamera = doomedNum == 2024;
             presentation.Init(
                 resource,
                 Mathf.Max(0.01f, heightUnits * worldScale),
@@ -183,6 +206,9 @@ namespace Doom.MapBuild
                 case 5:                // BKEYA0 (collision 16; patches are taller)
                 case 13:               // RKEYA0
                 case 6: return 21f;    // YKEYA0
+                case 8: return 30f;    // BPAKA0
+                case 2025: return 52f; // SUITA0
+                case 2019: return 25f; // ARM2A0
                 case 2007: return 12f; // CLIPA0
                 case 2008: return 10f; // SHELA0
                 case 2010: return 24f; // ROCKA0
@@ -203,6 +229,9 @@ namespace Doom.MapBuild
                 case 54: return 124f;  // TRE2A0
                 case 47: return 69f;   // SMITA0
                 case 2013: return 25f; // SOULA0 (collision 16; patch is taller)
+                case 2024: return 30f; // PINSA0 (collision 16; patch is taller)
+                case 2026: return 28f; // PMAPA0 (collision 16; patch is taller)
+                case 2023: return 19f; // PSTRA0 (collision 16; patch is taller)
                 case 2022: return 25f; // PINVA0 (collision 16; patch is taller)
                 default: return collisionHeight;
             }
@@ -321,6 +350,33 @@ namespace Doom.MapBuild
                 case 6:
                     resource = ResourceRoot + "YKEYA0/YKEYA0";
                     return true;
+                case 8:
+                    // Backpack: mesh and paint from Tools/make_backpack_model.py.
+                    resource = ResourceRoot + "BPAKA0/BPAKA0";
+                    return true;
+                case 2024:
+                    // Blur sphere: Tools/make_blursphere_model.py. One frame-A
+                    // mesh; the sprite's turning triangle stays billboard-only.
+                    resource = ResourceRoot + "PINSA0/PINSA0";
+                    return true;
+                case 2026:
+                    // Computer map: Tools/make_map_model.py, one mesh with an
+                    // albedo per sprite frame.
+                    resource = ResourceRoot + "PMAPA0/PMAPA0";
+                    return true;
+                case 2023:
+                    // Berserk, a fist in a gauntlet: Tools/make_berserk_model.py.
+                    resource = ResourceRoot + "PSTRA0/PSTRA0";
+                    return true;
+                case 2019:
+                    // Megaarmor, red in Freedoom: Tools/make_megaarmor_model.py.
+                    // Its two sprite frames are identical, so nothing blinks.
+                    resource = ResourceRoot + "ARM2A0/ARM2A0";
+                    return true;
+                case 2025:
+                    // Radiation suit: Tools/make_suit_model.py.
+                    resource = ResourceRoot + "SUITA0/SUITA0";
+                    return true;
                 case 2013:
                     // Soulsphere: single frame-A mesh — the laugh morph A-D
                     // would need four TRELLIS runs and jitter (COL5/monster
@@ -389,6 +445,8 @@ namespace Doom.MapBuild
             RefreshVisibility(force: true);
             if (gemBlink)
                 ApplyGemBlink(force: true);
+            if (frameAlbedos != null)
+                ApplyFrameAlbedo();
         }
 
         void NormalizeToPickup(float targetHeight)
@@ -495,6 +553,8 @@ namespace Doom.MapBuild
         {
             if (gemBlink && ModelVisible)
                 ApplyGemBlink(force: false);
+            if (frameAlbedos != null && ModelVisible)
+                ApplyFrameAlbedo();
 
             // Spin around the vertical axis through the thing root: bounds were
             // centred on the root in NormalizeToPickup, so the mesh turns in
@@ -504,17 +564,61 @@ namespace Doom.MapBuild
                     transform.position, Vector3.up,
                     SpinDegreesPerSecond * Time.deltaTime);
 
+            if (facesCamera && ModelVisible)
+                FaceViewer();
+
             PollSettingsController();
+        }
+
+        void FaceViewer()
+        {
+            if (viewer == null)
+            {
+                var cam = Camera.main;
+                if (cam == null) return;
+                viewer = cam.transform;
+            }
+            Vector3 to = viewer.position - transform.position;
+            to.y = 0f;
+            if (to.sqrMagnitude < 1e-6f) return;
+            var model = modelRoot.transform;
+            model.RotateAround(transform.position, Vector3.up,
+                Vector3.SignedAngle(model.forward, to, Vector3.up));
         }
 
         /// Same phase as PickupAnimator for the thing's own info.c cadence
         /// (ARM1 S_ARM1/S_ARM1A 6+6; barrel S_BAR1 6+6, bright on frame B).
         void ApplyGemBlink(bool force)
         {
+            // ARM1: frame 0 (A) bright; barrel: frame 1 (B) is the flash.
+            int frame = AnimationFrame();
+            int blink = frame < 0 || frame == brightFrame ? 1 : 0;
+
+            if (!force && blink == lastGemBlink) return;
+            lastGemBlink = blink;
+            for (int i = 0; i < ownedMaterials.Count; i++)
+            {
+                var mat = ownedMaterials[i];
+                if (mat != null)
+                    mat.SetFloat("_Blink", blink);
+            }
+        }
+
+        void ApplyFrameAlbedo()
+        {
+            int frame = Mathf.Max(0, AnimationFrame());
+            if (frame == lastFrame || frameAlbedos[frame] == null) return;
+            lastFrame = frame;
+            foreach (var mat in ownedMaterials)
+                if (mat != null) mat.mainTexture = frameAlbedos[frame];
+        }
+
+        /// The sprite frame the shared level clock is on; -1 without an animation.
+        int AnimationFrame()
+        {
             int gameTic = LevelStatsTracker.Instance != null
                 ? LevelStatsTracker.Instance.Stats.Tics
                 : 0;
-            int blink = 1;
             var animation = blinkAnimation;
             if (animation != null &&
                 animation.Frames != null && animation.Tics != null &&
@@ -533,19 +637,36 @@ namespace Doom.MapBuild
                     phase -= duration;
                     next++;
                 }
-                // ARM1: frame 0 (A) bright; barrel: frame 1 (B) is the flash.
-                blink = animation.Frames[next] == brightFrame ? 1 : 0;
+                return animation.Frames[next];
             }
-
-            if (!force && blink == lastGemBlink) return;
-            lastGemBlink = blink;
-            for (int i = 0; i < ownedMaterials.Count; i++)
-            {
-                var mat = ownedMaterials[i];
-                if (mat != null)
-                    mat.SetFloat("_Blink", blink);
-            }
+            return -1;
         }
+
+        Vector3 swellBaseScale, swellBasePosition;
+        bool swelling;
+
+        /// Barrel about to burst: grow about the thing's feet, sideways more
+        /// than up, and heat the albedo. grow and heat run 0..1.
+        public void SetSwell(float grow, float heat)
+        {
+            if (modelRoot == null) return;
+            var t = modelRoot.transform;
+            if (!swelling)
+            {
+                swelling = true;
+                swellBaseScale = t.localScale;
+                swellBasePosition = t.localPosition;
+            }
+            var size = new Vector3(1f + 0.32f * grow, 1f + 0.18f * grow, 1f + 0.32f * grow);
+            t.localScale = Vector3.Scale(swellBaseScale, size);
+            t.localPosition = Vector3.Scale(swellBasePosition, size);
+            var tint = Color.Lerp(Color.white, new Color(4f, 1.5f, 0.6f), heat);
+            foreach (var mat in ownedMaterials)
+                if (mat != null) mat.SetVector("_ColorTint", tint);
+        }
+
+        /// World height of the mesh; the burst sprites are sized to it.
+        public float ModelHeight => HasModel ? CombinedBounds().size.y : 0f;
 
         /// Barrel explode (and similar one-shots): drop the static 3D mesh and
         /// keep the billboard so BEXP / death frames stay visible in Enhanced.

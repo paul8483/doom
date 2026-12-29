@@ -50,10 +50,16 @@ def smooth(a, b, x):
 
 
 def checked_solid(verts, tris, cells=240, euler=2, ring=48, seal=0, seen=0,
-                  samples=4_000_000):
+                  samples=4_000_000, crumbs=0):
     """One closed solid with voxel-step-free normals and cavity per vertex."""
     skin, st = solid(verts, tris, cells, max(samples, int(4e6 * (cells / 240) ** 2)), seal,
                      seen)
+    if crumbs:                  # pinhole bubbles where two parts nearly touch
+        label = trimesh.graph.connected_component_labels(
+            trimesh.Trimesh(skin, st, process=False).face_adjacency, node_count=len(st))
+        st = st[np.bincount(label)[label] > crumbs]
+        used, st = np.unique(st, return_inverse=True)
+        skin, st = skin[used], st.reshape(-1, 3)
     # A leaking fill leaves hollow, torn walls that only show in game.
     body = trimesh.Trimesh(skin, st, process=False)
     print("parts", body.body_count, "euler", body.euler_number)

@@ -27,9 +27,10 @@ FONT = {"A": ("01110", "11011", "11011", "11111", "11011"),
 class Model:
     """The rebuilt solid with a picture to paint on, in the GLB's own units."""
 
-    def __init__(self, lump, out, slabs, tris, prepare=lambda v: v, seal=0):
+    def __init__(self, lump, out, slabs, tris, prepare=lambda v: v, seal=0,
+                 crumbs=0, ring=12, glb=None):
         self.lump, self.out = lump, out
-        m = trimesh.load(next((REPO / "Textures/Trellis2/GLB").glob(lump + "*.glb")),
+        m = trimesh.load(next((REPO / "Textures/Trellis2/GLB").glob((glb or lump) + "*.glb")),
                          force="mesh")
         v, t = prepare(np.asarray(m.vertices).copy()), np.asarray(m.faces)
         for box in slabs:                       # clean stand-ins for ragged sheets
@@ -39,8 +40,9 @@ class Model:
                 box.apply_translation(np.add(hi, lo) / 2)
             t = np.r_[t, np.asarray(box.faces) + len(v)]
             v = np.r_[v, np.asarray(box.vertices)]
-        skin, st, normal, cavity = checked_solid(v, t, 320, euler=None, ring=12, seal=seal,
-                                                 samples=40_000_000)
+        skin, st, normal, cavity = checked_solid(v, t, 320, euler=None, ring=ring, seal=seal,
+                                                 samples=40_000_000,
+                                                 crumbs=crumbs)
         low, lt = simplify(skin, st, tris)
         self.verts, self.tris, self.cuv, pos = unwrap(low, lt, np.eye(3), lump, out)
         near = cKDTree(skin).query(pos.reshape(-1, 3), workers=-1)[1]

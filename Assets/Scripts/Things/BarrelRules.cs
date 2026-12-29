@@ -21,6 +21,18 @@ namespace Doom.Things
         /// after death) — barrel chains ripple instead of detonating at once.
         public const int ExplodeFrameIndex = 3;
 
+        /// A_Scream (the bang) runs on entering frame B.
+        public const int ScreamTic = 5;
+
+        /// A_Explode, in tics after death. Both presentations hit on this tic.
+        public const int BlastTic = 15;
+
+        /// Enhanced look: the intact barrel swells for this long instead of
+        /// standing on BEXP A/B, then bursts through C, D, E.
+        public const int SwellTics = 8;
+        public static readonly int[] BurstFrames = { 2, 3, 4 };
+        public static readonly int[] BurstTics = { 3, 7, 8 };
+
         /// Idle blink S_BAR1 → S_BAR2 (BAR1 A 6 → B 6, loop).
         public static readonly int[] IdleFrames = { 0, 1 };
         public static readonly int[] IdleTics = { 6, 6 };

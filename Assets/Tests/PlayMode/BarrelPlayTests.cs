@@ -108,9 +108,11 @@ namespace Doom.Stage3.PlayTests
             eh.SetBarrel(be);
 
             eh.TakeDamage(1, DamageSource.Player());
-            yield return null;
-
             Assert.That(eh.IsDead, Is.True);
+            float until = Time.time + 0.4f; // the swell is 8 tics
+            while (bb.CurrentFrame != BarrelRules.BurstFrames[0] && Time.time < until)
+                yield return null;
+
             Assert.That(presentation.ModelVisible, Is.False,
                 "3D intact barrel hidden for BEXP billboard");
             Assert.That(mr.enabled, Is.True, "billboard renderer re-enabled on explode");

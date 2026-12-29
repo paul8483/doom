@@ -1,0 +1,4 @@
+newmtl material_0
+Kd 1.000000 1.000000 1.000000
+illum 1
+map_Kd ARM2A0_albedo.png

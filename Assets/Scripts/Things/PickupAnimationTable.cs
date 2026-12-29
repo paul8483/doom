@@ -20,6 +20,8 @@ namespace Doom.Things
     {
         static readonly int[] FourFrames = { 0, 1, 2, 3 };
         static readonly int[] FourTics = { 6, 6, 6, 6 };
+        static readonly int[] SweepFrames = { 0, 1, 2, 3, 2, 1 };
+        static readonly int[] SweepTics = { 6, 6, 6, 6, 6, 6 };
         static readonly int[] TwoFrames = { 0, 1 };
         static readonly int[] TwoTics = { 6, 6 };
         static readonly int[] KeyTics = { 10, 10 };
@@ -33,6 +35,8 @@ namespace Doom.Things
             // spheres on frame A until 2026-08-30 (torch/COL5 class of gap).
             [2022] = new PickupAnimation(FourFrames, FourTics), // PINV
             [2024] = new PickupAnimation(FourFrames, FourTics), // PINS
+            // S_PMAP..S_PMAP6 sweep A-D and back; frozen on A until 2026-12-29.
+            [2026] = new PickupAnimation(SweepFrames, SweepTics), // PMAP
             [2018] = new PickupAnimation(TwoFrames, TwoTics),   // ARM1
             [2019] = new PickupAnimation(TwoFrames, TwoTics),   // ARM2
             [5] = new PickupAnimation(TwoFrames, KeyTics),      // BKEY

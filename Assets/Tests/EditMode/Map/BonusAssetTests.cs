@@ -49,6 +49,12 @@ namespace Doom.Map.Tests
         [TestCase("AMMOA0")]
         [TestCase("SHELA0")] // Tools/make_shell_rocket_model.py
         [TestCase("ROCKA0")]
+        [TestCase("BPAKA0")] // Tools/make_backpack_model.py
+        [TestCase("SUITA0")] // Tools/make_suit_model.py
+        [TestCase("PMAPA0")] // Tools/make_map_model.py
+        [TestCase("PSTRA0")] // Tools/make_berserk_model.py
+        [TestCase("PINSA0")] // Tools/make_blursphere_model.py
+        [TestCase("ARM2A0")] // Tools/make_megaarmor_model.py
         [TestCase("SARGA1")] // Tools/make_demon_model.py, all live frames
         [TestCase("SARGB1")]
         [TestCase("SARGC1")]

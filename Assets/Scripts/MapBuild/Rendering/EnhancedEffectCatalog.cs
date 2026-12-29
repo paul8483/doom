@@ -9,6 +9,8 @@ namespace Doom.MapBuild.Rendering
         Blood,
         Explosion,
         ProjectileTrail,
+        BarrelSparks,
+        BarrelDebris,
     }
 
     /// Presentation-only palette-ish colors and optional WAD texture name hints.
@@ -27,6 +29,10 @@ namespace Doom.MapBuild.Rendering
                     return new Color(0.75f, 0.08f, 0.08f, 1f);
                 case EffectKind.Explosion:
                     return new Color(1.00f, 0.45f, 0.12f, 1f);
+                case EffectKind.BarrelSparks:
+                    return new Color(1.00f, 0.62f, 0.18f, 1f);
+                case EffectKind.BarrelDebris:
+                    return new Color(0.16f, 0.15f, 0.15f, 1f);
                 case EffectKind.ProjectileTrail:
                     return new Color(1.00f, 0.55f, 0.20f, 1f);
                 default:
@@ -54,6 +60,8 @@ namespace Doom.MapBuild.Rendering
                 case EffectKind.Blood: return 0.40f;
                 case EffectKind.Explosion: return 0.55f;
                 case EffectKind.ProjectileTrail: return 0.25f;
+                case EffectKind.BarrelSparks: return 0.55f;
+                case EffectKind.BarrelDebris: return 0.80f;
                 default: return 0.3f;
             }
         }

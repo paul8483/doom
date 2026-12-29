@@ -20,6 +20,12 @@ namespace Doom.Map.Tests
             (31, "COL2A0", 41),
             (32, "COL3A0", 55),
             (36, "COL5A0", 49),
+            (8, "BPAKA0", 30), // the backpack: same chain, nothing of its own
+            (2025, "SUITA0", 52),
+            (2019, "ARM2A0", 25),
+            (2024, "PINSA0", 30),
+            (2023, "PSTRA0", 19),
+            (2026, "PMAPA0", 28),
         };
 
         static string AssetDir(string lump) => Path.Combine(

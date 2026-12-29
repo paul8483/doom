@@ -170,17 +170,28 @@ namespace Doom.MapBuild.Rendering
             float size = Mathf.Max(0.04f, 0.12f * Mathf.Max(worldScale, 1f / 32f) * 32f);
             if (kind == EffectKind.Muzzle) size *= 0.45f;
             else if (kind == EffectKind.Explosion) size *= 1.8f;
+            else if (kind == EffectKind.BarrelSparks) size *= 0.5f;
+            bool barrel = kind == EffectKind.BarrelSparks
+                || kind == EffectKind.BarrelDebris;
 
             ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
             var main = ps.main;
             main.startLifetime = life;
             main.startColor = color;
             main.startSize = size;
-            main.startSpeed = kind == EffectKind.Explosion ? 1.4f
+            // Slots are shared between kinds, so gravity is set every time.
+            main.gravityModifier = barrel ? 1f : 0f;
+            if (barrel)
+                main.startSpeed = kind == EffectKind.BarrelSparks
+                    ? new ParticleSystem.MinMaxCurve(3f, 8f)
+                    : new ParticleSystem.MinMaxCurve(2f, 5.5f);
+            else main.startSpeed = kind == EffectKind.Explosion ? 1.4f
                 : kind == EffectKind.Muzzle ? 0.35f
                 : 0.7f;
 
-            int count = kind == EffectKind.Explosion ? 18
+            int count = kind == EffectKind.BarrelSparks ? 24
+                : kind == EffectKind.BarrelDebris ? 12
+                : kind == EffectKind.Explosion ? 18
                 : kind == EffectKind.Muzzle ? 4
                 : 10;
             ps.Emit(count);

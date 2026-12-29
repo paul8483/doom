@@ -248,6 +248,12 @@ namespace Doom.Stage3.PlayTests
                          5,    // blue key
                          13,   // red key
                          6,    // yellow key
+                         8,    // backpack
+                         2025, // radiation suit
+                         2019, // megaarmor
+                         2024, // blur sphere
+                         2023, // berserk
+                         2026, // computer map
                      })
             {
                 Assert.That(ThingTable.TryGet(doomedNum, out var def), Is.True);
@@ -282,6 +288,12 @@ namespace Doom.Stage3.PlayTests
                     5 => "BKEYA0",
                     13 => "RKEYA0",
                     6 => "YKEYA0",
+                    8 => "BPAKA0",
+                    2025 => "SUITA0",
+                    2019 => "ARM2A0",
+                    2024 => "PINSA0",
+                    2023 => "PSTRA0",
+                    2026 => "PMAPA0",
                     _ => null,
                 };
                 float heightUnits = def.Height;
@@ -355,7 +367,7 @@ namespace Doom.Stage3.PlayTests
                 "soulsphere skull ball should spin like the armor bonus");
             Object.Destroy(soulGo);
 
-            foreach (int keyNum in new[] { 5, 13, 6 })
+            foreach (int keyNum in new[] { 5, 13, 6, 2026 })
             {
                 var keyGo = new GameObject("Spin_" + keyNum,
                     typeof(MeshFilter), typeof(MeshRenderer));
@@ -363,9 +375,25 @@ namespace Doom.Stage3.PlayTests
                     keyGo, keyNum, worldScale, billboard: null);
                 Assert.That(key, Is.Not.Null);
                 Assert.That(key.SpinsForTest, Is.True,
-                    "the key's mark is on one side only, so it has to come round");
+                    "the mark or screen is on one side only, so it has to come round");
                 Object.Destroy(keyGo);
             }
+
+            var eye = Camera.main;
+            GameObject eyeGo = null;
+            if (eye == null)
+            {
+                eyeGo = new GameObject("Eye") { tag = "MainCamera" };
+                eye = eyeGo.AddComponent<Camera>();
+            }
+            var blurGo = new GameObject("Face_2024",
+                typeof(MeshFilter), typeof(MeshRenderer));
+            blurGo.transform.position = eye.transform.position +
+                new Vector3(-3f, -1f, 2f);
+            var blur = ExperimentalPickupModel.TryAttach(
+                blurGo, 2024, worldScale, billboard: null);
+            Assert.That(blur.FacesCameraForTest, Is.True);
+            Assert.That(blur.SpinsForTest, Is.False);
 
             Quaternion bonusBefore =
                 bonusGo.transform.Find("Enhanced3DModel").rotation;
@@ -379,6 +407,7 @@ namespace Doom.Stage3.PlayTests
             {
                 bonus.SetEnhancedForTest(true);
                 armor.SetEnhancedForTest(true);
+                blur.SetEnhancedForTest(true);
                 yield return null;
                 elapsed += Time.deltaTime;
             }
@@ -394,9 +423,43 @@ namespace Doom.Stage3.PlayTests
                     armorGo.transform.Find("Enhanced3DModel").rotation),
                 Is.LessThan(0.01f), "green armor mesh should stay put");
 
+            Vector3 toEye = eye.transform.position - blurGo.transform.position;
+            toEye.y = 0f;
+            Assert.That(Vector3.Angle(
+                    blurGo.transform.Find("Enhanced3DModel").forward, toEye),
+                Is.LessThan(1f), "the blur sphere keeps its face to the player");
+
+            Object.Destroy(blurGo);
+            if (eyeGo != null) Object.Destroy(eyeGo);
             Object.Destroy(bonusGo);
             Object.Destroy(armorGo);
             yield return null;
+        }
+
+        [UnityTest]
+        public IEnumerator Computer_map_mesh_runs_through_the_four_screens()
+        {
+            yield return LoadLevel("E1M2");
+            yield return null;
+            ExperimentalPickupModel map = null;
+            foreach (var m in Object.FindObjectsByType<ExperimentalPickupModel>(
+                         FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (m.ShownAlbedoForTest != null &&
+                    m.ShownAlbedoForTest.name.StartsWith("PMAP"))
+                    map = m;
+            Assert.That(map, Is.Not.Null, "E1M2 has one computer map");
+
+            var seen = new System.Collections.Generic.HashSet<string>();
+            for (float t = 0f; t < 1.6f; t += Time.deltaTime)
+            {
+                map.SetEnhancedForTest(true);
+                yield return null;
+                seen.Add(map.ShownAlbedoForTest.name);
+            }
+            Assert.That(seen, Is.EquivalentTo(new[]
+            {
+                "PMAPA0_albedo", "PMAPB0_albedo", "PMAPC0_albedo", "PMAPD0_albedo",
+            }));
         }
 
         [UnityTest]

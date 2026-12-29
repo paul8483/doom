@@ -288,6 +288,30 @@ namespace Doom.Stage3.PlayTests
             CapturePickup("E1M7", "CELLA0", "cell", 0.15f, new Vector3(0f, 0.45f, 1.0f));
 
         [UnityTest, Explicit]
+        public IEnumerator Capture_backpack() =>
+            CapturePickup("E1M5", "BPAKA0", "backpack", 0.47f, new Vector3(0f, 0.6f, 2f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_suit() =>
+            CapturePickup("E1M9", "SUITA0", "suit", 0.8f, new Vector3(0f, 0.8f, 2.9f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_megaarmor() =>
+            CapturePickup("E1M7", "ARM2A0", "arm2", 0.4f, new Vector3(0f, 0.6f, 1.9f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_blursphere() =>
+            CapturePickup("E1M3", "PINSA0", "pins", 0.47f, new Vector3(0f, 0.35f, 2f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_berserk() =>
+            CapturePickup("E1M6", "PSTRA0", "pstr", 0.3f, new Vector3(0f, 0.5f, 1.6f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_computer_map() =>
+            CapturePickup("E1M2", "PMAPA0", "pmap", 0.44f, new Vector3(0f, 0.35f, 1.9f));
+
+        [UnityTest, Explicit]
         public IEnumerator Capture_clip() =>
             CapturePickup("E1M1", "CLIPA0", "clip", 0.17f, new Vector3(0f, 0.35f, 0.9f));
 
@@ -448,6 +472,74 @@ namespace Doom.Stage3.PlayTests
                     }
                 Object.Destroy(go);
                 yield return null;
+            }
+        }
+
+        /// One E1M1 barrel from the hit to the last flame, a shot every 2 tics.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_barrel_explosion()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M1";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            if (pc != null) pc.enabled = false;
+            var barrel = Object.FindFirstObjectByType<BarrelExplosion>();
+            barrel.GetComponent<ExperimentalPickupModel>().SetEnhancedForTest(true);
+            var cam = Camera.main;
+            cam.fieldOfView = 50f;
+            Vector3 look = barrel.transform.position + Vector3.up * 0.9f;
+            Vector3 view = Vector3.zero;
+            float best = 0f;
+            for (int a = 0; a < 360; a += 30)
+            {
+                Vector3 dir = Quaternion.Euler(0f, a, 0f) * Vector3.forward;
+                float free = Physics.Raycast(look + dir * 0.5f, dir, out var hit, 6f)
+                    ? hit.distance : 6f;
+                if (free > best) { best = free; view = dir * Mathf.Min(4.2f, free); }
+            }
+            cam.transform.position = look + view + Vector3.up * 0.2f;
+            cam.transform.LookAt(look);
+            string outDir = Path.GetFullPath(Path.Combine(
+                Application.dataPath, "..", "Logs", "barrel-gate"));
+            Directory.CreateDirectory(outDir);
+            yield return null;
+            Time.captureDeltaTime = 1f / 35f;
+            barrel.Begin(DamageSource.Player());
+            var shots = cam.gameObject.AddComponent<LateShots>();
+            shots.Dir = outDir;
+            for (int tic = 0; tic < 30; tic++) yield return null;
+            Object.Destroy(shots);
+        }
+
+        /// Shoots after every other LateUpdate, so a sprite handed over in this
+        /// frame's Update is already placed: what the player sees.
+        [DefaultExecutionOrder(10000)]
+        sealed class LateShots : MonoBehaviour
+        {
+            public string Dir;
+            int tic;
+
+            void LateUpdate()
+            {
+                var cam = GetComponent<Camera>();
+                var rt = new RenderTexture(420, 420, 24, RenderTextureFormat.ARGB32);
+                cam.targetTexture = rt;
+                cam.Render();
+                RenderTexture.active = rt;
+                var tex = new Texture2D(420, 420, TextureFormat.RGB24, false);
+                tex.ReadPixels(new Rect(0, 0, 420, 420), 0, 0);
+                tex.Apply();
+                File.WriteAllBytes(Path.Combine(Dir, $"tic{tic++:00}.png"), tex.EncodeToPNG());
+                cam.targetTexture = null;
+                RenderTexture.active = null;
+                Destroy(tex);
+                rt.Release();
+                Destroy(rt);
             }
         }
 

@@ -97,6 +97,9 @@ namespace Doom.MapBuild
         public void SetEmission(float strength) =>
             emissionStrength = Mathf.Clamp(strength, 0f, 2f);
 
+        /// Presentation-only size factor about the thing's feet (barrel burst).
+        public float VisualScale { get; set; } = 1f;
+
         public void SetSpectre(bool value) => spectre = value;
         public bool IsSpectre => spectre;
         public void SetPickupUpscale(bool value) => pickupUpscale = value;
@@ -332,6 +335,7 @@ namespace Doom.MapBuild
         // are all baked into the vertex positions.
         void ApplyQuadTransform(SpriteMaterial sm, Vector3 visualWorldOffset)
         {
+            float worldScale = this.worldScale * VisualScale;
             float w = sm.Width * worldScale;
             float h = sm.Height * worldScale;
             float mirror = sm.Mirrored ? -1f : 1f;
