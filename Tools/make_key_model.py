@@ -22,7 +22,7 @@ import numpy as np
 import pymeshlab
 import xatlas
 from PIL import Image
-from scipy.ndimage import (binary_closing, binary_erosion, binary_fill_holes,
+from scipy.ndimage import (binary_closing, binary_dilation, binary_erosion, binary_fill_holes,
                            distance_transform_edt, gaussian_filter, median_filter)
 from scipy.sparse import coo_matrix, diags
 from scipy.spatial import cKDTree
@@ -151,9 +151,36 @@ def surface_nets(field):
     return verts, np.concatenate(faces)
 
 
-def solid(verts, tris, cells=240, samples=4_000_000):
+def hollows(wall, seen, coarse=4, reach=26):
+    """Cells that see a wall in at least `seen` of 26 directions: the inside of
+    open shells (a pauldron, a sole) that no closing can shut."""
+    size = [-(-n // coarse) * coarse for n in wall.shape]
+    big = np.zeros(size, bool)
+    big[tuple(slice(n) for n in wall.shape)] = wall
+    big = big.reshape(size[0] // coarse, coarse, size[1] // coarse, coarse,
+                      size[2] // coarse, coarse).any((1, 3, 5))
+    hits = np.zeros(big.shape, np.uint8)
+    padded = np.pad(big, reach)
+    for d in np.ndindex(3, 3, 3):
+        d = np.array(d) - 1
+        if d.any():
+            hit = np.zeros(big.shape, bool)
+            for step in range(1, reach + 1):
+                hit |= padded[tuple(slice(reach + s * step, reach + s * step + n)
+                                    for s, n in zip(d, big.shape))]
+            hits += hit
+    inside = (hits >= seen) & ~big
+    for axis in range(3):
+        inside = inside.repeat(coarse, axis)
+    return inside[tuple(slice(n) for n in wall.shape)] & ~wall
+
+
+def solid(verts, tris, cells=240, samples=4_000_000, seal=0, seen=0):
     """Rebuild the reconstruction as one watertight solid. Its own mesh is
-    thousands of cracked shells, and every decimator tears those open."""
+    thousands of cracked shells, and every decimator tears those open.
+    seal: a slit into the hollow up to 2*seal cells wide does not leak; the
+    deep inside is found behind a heavier closing and grown back to the walls,
+    so the outside keeps its shape. seen: see hollows()."""
     lo = verts.min(0)
     pitch = (verts.max(0) - lo).max() / cells
     a, b, c = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
@@ -169,7 +196,18 @@ def solid(verts, tris, cells=240, samples=4_000_000):
     grid = np.zeros(shape, bool)
     g = np.round((pts - lo) / pitch).astype(int) + pad
     grid[g[:, 0], g[:, 1], g[:, 2]] = True
-    grid = binary_fill_holes(binary_closing(grid, iterations=2))
+    wall = binary_closing(grid, iterations=2)
+    # Step by step: a thin limb closes early, a wide opening only late.
+    for k in ([seal] if np.isscalar(seal) else seal):
+        if not k:
+            continue
+        inner = (slice(k, -k),) * 3
+        shut = binary_closing(np.pad(wall, k), iterations=k)[inner]
+        core = binary_fill_holes(shut) & ~shut
+        wall |= binary_dilation(core, iterations=k + 1, mask=~wall)
+    if seen:
+        wall |= binary_dilation(hollows(wall, seen), iterations=5, mask=~wall)
+    grid = binary_fill_holes(wall)
     # the surface sampling is one cell fat: step back to the real wall
     field = gaussian_filter(binary_erosion(grid).astype(np.float32), 0.9)
     v, f = surface_nets(field - 0.4)

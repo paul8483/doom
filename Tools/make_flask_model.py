@@ -49,13 +49,21 @@ def smooth(a, b, x):
     return t * t * (3 - 2 * t)
 
 
-def checked_solid(verts, tris, cells=240, euler=2, ring=48):
+def checked_solid(verts, tris, cells=240, euler=2, ring=48, seal=0, seen=0,
+                  samples=4_000_000):
     """One closed solid with voxel-step-free normals and cavity per vertex."""
-    skin, st = solid(verts, tris, cells, max(4_000_000, int(4e6 * (cells / 240) ** 2)))
+    skin, st = solid(verts, tris, cells, max(samples, int(4e6 * (cells / 240) ** 2)), seal,
+                     seen)
     # A leaking fill leaves hollow, torn walls that only show in game.
     body = trimesh.Trimesh(skin, st, process=False)
     print("parts", body.body_count, "euler", body.euler_number)
-    if body.body_count != 1 or body.euler_number != euler:
+    # euler=None: limbs that touch the body make honest loops; no open edge may.
+    if euler is None:
+        shared = np.unique(body.edges_sorted, axis=0, return_counts=True)[1]
+        sound = not (shared % 2).any()
+    else:
+        sound = body.euler_number == euler
+    if body.body_count != 1 or not sound:
         raise SystemExit("the solid leaks or has holes")
     normal, cavity = shape_terms(skin, st)
     if np.einsum("ij,ij->i", skin[st[:, 0]],

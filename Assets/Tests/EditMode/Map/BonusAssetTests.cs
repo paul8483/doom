@@ -44,6 +44,35 @@ namespace Doom.Map.Tests
         [TestCase("BON1A0")]
         [TestCase("SOULA0")] // Tools/make_soul_model.py, same method
         [TestCase("COLUA0")] // Tools/make_lamp_model.py
+        [TestCase("CELLA0")] // Tools/make_cell_model.py
+        [TestCase("CLIPA0")] // Tools/make_ammo_model.py
+        [TestCase("AMMOA0")]
+        [TestCase("SHELA0")] // Tools/make_shell_rocket_model.py
+        [TestCase("ROCKA0")]
+        [TestCase("SARGA1")] // Tools/make_demon_model.py, all live frames
+        [TestCase("SARGB1")]
+        [TestCase("SARGC1")]
+        [TestCase("SARGD1")]
+        [TestCase("SARGE1")]
+        [TestCase("SARGF1")]
+        [TestCase("SARGG1")]
+        [TestCase("SARGH1")]
+        [TestCase("TROOA1")] // Tools/make_imp_model.py, all live frames
+        [TestCase("TROOB1")]
+        [TestCase("TROOC1")]
+        [TestCase("TROOD1")]
+        [TestCase("TROOE1")]
+        [TestCase("TROOF1")]
+        [TestCase("TROOG1")]
+        [TestCase("TROOH1")]
+        [TestCase("BOSSA1")] // Tools/make_baron_model.py, all live frames
+        [TestCase("BOSSB1")]
+        [TestCase("BOSSC1")]
+        [TestCase("BOSSD1")]
+        [TestCase("BOSSE1")]
+        [TestCase("BOSSF1")]
+        [TestCase("BOSSG1")]
+        [TestCase("BOSSH1")]
         public void Rebuilt_model_is_one_closed_solid(string lump)
         {
             // The TRELLIS mesh was nested shells with torn seams; a rebuild
@@ -51,8 +80,12 @@ namespace Doom.Map.Tests
             var edges = new System.Collections.Generic.Dictionary<(int, int), int>();
             var weld = new System.Collections.Generic.Dictionary<string, int>();
             var ids = new System.Collections.Generic.List<int>();
-            foreach (string line in File.ReadLines(
-                         Path.Combine(AssetDir, "..", lump, lump + ".obj")))
+            string pickups = Path.Combine(AssetDir, "..");
+            string dir = lump.StartsWith("SARG") || lump.StartsWith("TROO")
+                    || lump.StartsWith("BOSS")
+                ? Path.Combine(pickups, "..", "ExperimentalMonsters", lump.Substring(0, 4))
+                : Path.Combine(pickups, lump);
+            foreach (string line in File.ReadLines(Path.Combine(dir, lump + ".obj")))
             {
                 if (line.StartsWith("v "))
                 {
@@ -78,6 +111,20 @@ namespace Doom.Map.Tests
                 if (n == 1) open++;
             Assert.That(edges.Count, Is.GreaterThan(1000));
             Assert.That(open, Is.Zero, lump + " has open edges");
+        }
+
+        [Test]
+        public void Spectre_ripples_its_body_not_its_atlas()
+        {
+            // A UV shift walks off the atlas islands into dark padding: the
+            // spectre was covered in black cracks (2026-12-29).
+            string shader = File.ReadAllText(Path.Combine(
+                AssetDir, "..", "..", "ExperimentalMonsters",
+                "DoomExperimentalSpectre.shader"));
+            Assert.That(shader, Does.Contain("_MainTex, sampler_MainTex, input.uv)"));
+            // Definition plus one use per pass: ZTest Equal needs both alike.
+            Assert.That(shader.Split(new[] { "Ripple(" },
+                System.StringSplitOptions.None).Length - 1, Is.EqualTo(4));
         }
 
         static string FirstToken(string file, string prefix)

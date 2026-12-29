@@ -594,7 +594,7 @@ namespace Doom.MapBuild
         /// mask lights masked texels steadily in the albedo's own hue (blue
         /// visor) — discrete-blink path with _Blink pinned to 1. The spectre
         /// takes the translucent ghost shader instead (MF_SHADOW analog:
-        /// depth-primed single-layer blend + UV shimmer, no emission).
+        /// depth-primed single-layer blend + body ripple, no emission).
         void ConfigureMaterials(Renderer[] renderers, Texture2D emissionMask)
         {
             Shader shader = Resources.Load<Shader>(

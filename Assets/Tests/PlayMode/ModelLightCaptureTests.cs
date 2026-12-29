@@ -156,6 +156,52 @@ namespace Doom.Stage3.PlayTests
             }
         }
 
+        /// Every torch stand on E1M5, the one E1 map with all six.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_torch_stands()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M5";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            if (pc != null) pc.enabled = false;
+            Time.timeScale = 0f;
+            var cam = Camera.main;
+            cam.fieldOfView = 40f;
+            var torches = Object.FindObjectsByType<ExperimentalTorchModel>(
+                FindObjectsSortMode.InstanceID);
+            foreach (var torch in torches) torch.SetEnhancedForTest(true);
+            foreach (var torch in torches)
+            {
+                // The short ones stand in a ring: hide the neighbours.
+                foreach (var other in torches)
+                    other.transform.localScale =
+                        other == torch ? Vector3.one : Vector3.one * 0.001f;
+                string name = null;
+                Transform mesh = null;
+                foreach (var f in torch.GetComponentsInChildren<MeshFilter>(true))
+                {
+                    var t = f.GetComponent<Renderer>().sharedMaterial.mainTexture;
+                    if (t == null || !t.name.EndsWith("_stand_mesh_albedo")) continue;
+                    name = t.name.Substring(0, 4);
+                    mesh = f.transform;
+                }
+                Assert.IsNotNull(name, "torch without a generated stand");
+                bool tall = name[0] == 'T';
+                Vector3 at = torch.transform.position + Vector3.up * (tall ? 1.2f : 0.6f);
+                Vector3 front = mesh.parent.rotation * Vector3.forward;
+                front.y = 0f;
+                for (int i = 0; i < 4; i++)
+                    yield return Shoot(cam, at,
+                        Quaternion.Euler(0f, 90f * i - 25f, 0f) * front.normalized
+                        * (tall ? 2.2f : 1.8f) + Vector3.up * 0.4f, $"torch-{name}{i}");
+            }
+        }
+
         /// The E1M2 blue key: the sprite, then the mesh all round, lamp on/off.
         [UnityTest, Explicit]
         public IEnumerator Capture_blue_key()
@@ -238,6 +284,30 @@ namespace Doom.Stage3.PlayTests
             CapturePickup("E1M2", "COLUA0", "lamp", 0.8f, new Vector3(0f, 0.35f, 2.6f));
 
         [UnityTest, Explicit]
+        public IEnumerator Capture_cell() =>
+            CapturePickup("E1M7", "CELLA0", "cell", 0.15f, new Vector3(0f, 0.45f, 1.0f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_clip() =>
+            CapturePickup("E1M1", "CLIPA0", "clip", 0.17f, new Vector3(0f, 0.35f, 0.9f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_ammo_box() =>
+            CapturePickup("E1M3", "AMMOA0", "ammo", 0.24f, new Vector3(0f, 0.5f, 1.3f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_shells() =>
+            CapturePickup("E1M1", "SHELA0", "shells", 0.15f, new Vector3(0f, 0.4f, 0.9f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_rocket() =>
+            CapturePickup("E1M1", "ROCKA0", "rocket", 0.38f, new Vector3(0f, 0.45f, 1.6f));
+
+        [UnityTest, Explicit]
+        public IEnumerator Capture_saw() =>
+            CapturePickup("E1M1", "CSAWA0", "saw", 0.2f, new Vector3(0f, 0.4f, 1.9f));
+
+        [UnityTest, Explicit]
         public IEnumerator Capture_techno_pillar_low() =>
             CapturePickup("E1M2", "ELECA0", "eleclow", 1.0f, new Vector3(0f, 0.3f, 2.4f));
 
@@ -279,6 +349,106 @@ namespace Doom.Stage3.PlayTests
                 yield return Shoot(cam, at,
                     Quaternion.Euler(0f, 90f * i - 25f, 0f) * view, $"{label}{i}");
             yield return Shoot(cam, at, view * 2.5f, label + "-far");
+        }
+
+        /// The demon and the spectre side by side at the E1M5 start: every live
+        /// frame from the front quarter, then frame A all round.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_demon_and_spectre()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M5";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            pc.enabled = false;
+            Vector3 ahead = pc.transform.forward;
+            Physics.Raycast(pc.transform.position + ahead * 2.5f, Vector3.down, out var floor);
+            Vector3 at = floor.point;
+            Vector3 right = Vector3.Cross(Vector3.up, ahead);
+            var models = new ExperimentalMonsterModel[2];
+            for (int k = 0; k < 2; k++)
+            {
+                var go = new GameObject("Demon" + k, typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.position = at + right * (k == 0 ? -0.95f : 0.95f);
+                models[k] = ExperimentalMonsterModel.TryAttach(
+                    go, "SARG", Scale, go.AddComponent<SpriteBillboard>(), k == 1);
+                Assert.IsNotNull(models[k]);
+            }
+            yield return null;
+            foreach (var m in models) m.SetEnhancedForTest(true);
+            Time.timeScale = 0f;
+            var cam = Camera.main;
+            cam.fieldOfView = 55f;
+            float toCamera = Mathf.Atan2(-ahead.z, -ahead.x) * Mathf.Rad2Deg;
+            Vector3 look = at + Vector3.up * 0.85f;
+            Vector3 view = -ahead * 3.2f + Vector3.up * 0.5f;
+            for (int f = 0; f < 8; f++)
+            {
+                foreach (var m in models)
+                {
+                    m.NotifyFrame(f);
+                    m.ReseedPose(toCamera + 25f);
+                }
+                yield return Shoot(cam, look, view, $"sarg-frame{f}");
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                foreach (var m in models)
+                {
+                    m.NotifyFrame(0);
+                    m.ReseedPose(toCamera + 90f * i);
+                }
+                yield return Shoot(cam, look, view, $"sarg-yaw{i}");
+            }
+        }
+
+        /// Every live frame of the other four monsters, front and back:
+        /// the texture audit after the demon rebuild (2026-12-29).
+        [UnityTest, Explicit]
+        public IEnumerator Capture_monster_roster()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M5";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            pc.enabled = false;
+            Vector3 ahead = pc.transform.forward;
+            Physics.Raycast(pc.transform.position + ahead * 2.5f, Vector3.down, out var floor);
+            Vector3 at = floor.point;
+            Time.timeScale = 0f;
+            var cam = Camera.main;
+            cam.fieldOfView = 45f;
+            float toCamera = Mathf.Atan2(-ahead.z, -ahead.x) * Mathf.Rad2Deg;
+            foreach (string sprite in new[] { "POSS", "SPOS", "TROO", "BOSS" })
+            {
+                var go = new GameObject(sprite, typeof(MeshFilter), typeof(MeshRenderer));
+                go.transform.position = at;
+                var model = ExperimentalMonsterModel.TryAttach(
+                    go, sprite, Scale, go.AddComponent<SpriteBillboard>());
+                Assert.IsNotNull(model);
+                yield return null;
+                model.SetEnhancedForTest(true);
+                int live = sprite == "POSS" || sprite == "SPOS" ? 7 : 8;
+                Vector3 look = at + Vector3.up * (sprite == "BOSS" ? 1.1f : 0.9f);
+                Vector3 view = -ahead * (sprite == "BOSS" ? 3.4f : 2.8f) + Vector3.up * 0.4f;
+                for (int f = 0; f < live; f++)
+                    for (int back = 0; back < 2; back++)
+                    {
+                        model.NotifyFrame(f);
+                        model.ReseedPose(toCamera + 180f * back);
+                        yield return Shoot(cam, look, view, $"roster-{sprite}{f}{back}");
+                    }
+                Object.Destroy(go);
+                yield return null;
+            }
         }
 
         static IEnumerator Shoot(Camera cam, Vector3 target, Vector3 offset, string name)

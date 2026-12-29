@@ -1,6 +1,6 @@
 // MF_SHADOW analog for the stop-motion 3D path: the spectre shares the
 // demon's meshes, so the ghost look must come from the material — the mesh
-// equivalent of the billboard's Doom/Spectre (UV shimmer + ~0.5 alpha).
+// equivalent of the billboard's Doom/Spectre (shimmer + ~0.5 alpha).
 //
 // A translucent MESH needs one extra trick a quad does not: with plain alpha
 // blending every interior triangle blends its own layer and the body turns
@@ -14,9 +14,10 @@ Shader "Doom/ExperimentalSpectre"
         [MainTexture] _MainTex ("Albedo", 2D) = "white" {}
         _Exposure ("Exposure", Range(0.25, 8)) = 1
         _AlphaScale ("Alpha", Range(0, 1)) = 0.5
-        // Atlas UVs: keep the warp an order smaller than the billboard's
-        // 0.02 or the shimmer drags texels across UV-island borders.
-        _DistortStrength ("Distort", Float) = 0.006
+        // Metres of sideways ripple. The billboard ripples its UVs; a mesh
+        // atlas is thousands of islands over dark padding, so any UV shift
+        // tears black cracks along their borders. The body ripples instead.
+        _DistortStrength ("Distort", Float) = 0.018
     }
 
     SubShader
@@ -54,13 +55,25 @@ Shader "Doom/ExperimentalSpectre"
                 half _DistortStrength;
             CBUFFER_END
 
+            // Sideways in view, in waves running up the body, at the
+            // billboard's cadence. Both passes must displace identically:
+            // the color pass draws with ZTest Equal.
+            float3 Ripple(float3 positionWS)
+            {
+                float t = _Time.y;
+                float wave = sin(t * 2.1 + positionWS.y * 9.0)
+                           + 0.5 * sin(t * 5.3 - positionWS.y * 17.0);
+                return positionWS + UNITY_MATRIX_V[0].xyz * (wave * _DistortStrength);
+            }
+
             struct Attributes { float4 positionOS : POSITION; };
             struct Varyings { float4 positionCS : SV_POSITION; };
 
             Varyings Vert(Attributes input)
             {
                 Varyings output;
-                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                output.positionCS = TransformWorldToHClip(
+                    Ripple(TransformObjectToWorld(input.positionOS.xyz)));
                 return output;
             }
 
@@ -99,6 +112,17 @@ Shader "Doom/ExperimentalSpectre"
             float4 _DoomFogColor;
             float4 _DoomFogParams; // x=density y=start z=end w=enabled
 
+            // Sideways in view, in waves running up the body, at the
+            // billboard's cadence. Both passes must displace identically:
+            // the color pass draws with ZTest Equal.
+            float3 Ripple(float3 positionWS)
+            {
+                float t = _Time.y;
+                float wave = sin(t * 2.1 + positionWS.y * 9.0)
+                           + 0.5 * sin(t * 5.3 - positionWS.y * 17.0);
+                return positionWS + UNITY_MATRIX_V[0].xyz * (wave * _DistortStrength);
+            }
+
             struct Attributes
             {
                 float4 positionOS : POSITION;
@@ -126,7 +150,7 @@ Shader "Doom/ExperimentalSpectre"
             Varyings Vert(Attributes input)
             {
                 Varyings output;
-                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 positionWS = Ripple(TransformObjectToWorld(input.positionOS.xyz));
                 output.positionCS = TransformWorldToHClip(positionWS);
                 output.positionWS = positionWS;
                 output.uv = TRANSFORM_TEX(input.uv, _MainTex);
@@ -135,13 +159,8 @@ Shader "Doom/ExperimentalSpectre"
 
             half4 Frag(Varyings input) : SV_Target
             {
-                // Same shimmer cadence as the billboard's Doom/Spectre.
-                float t = _Time.y;
-                float2 warp = float2(
-                    sin(t * 2.1 + input.uv.y * 9.0) * _DistortStrength,
-                    cos(t * 1.7 + input.uv.x * 7.0) * (_DistortStrength * 0.75));
                 half3 albedo = SAMPLE_TEXTURE2D(
-                    _MainTex, sampler_MainTex, input.uv + warp).rgb;
+                    _MainTex, sampler_MainTex, input.uv).rgb;
                 half3 color = ApplyDoomFog(albedo * _Exposure, input.positionWS);
                 return half4(color, saturate(_AlphaScale));
             }
