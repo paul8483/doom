@@ -551,14 +551,33 @@ namespace Doom.MapBuild
 
             // Пол в точке назначения: перепад <= 24 юнитов вверх и вниз.
             Vector3 dest = transform.position + move + Vector3.up * (stepUpM + 0.05f);
-            if (!Physics.Raycast(dest, Vector3.down, out var floorHit,
-                                 stepUpM * 2f + 0.1f, ~0, QueryTriggerInteraction.Ignore))
+            if (!TryFindFloor(dest, stepUpM * 2f + 0.1f, out float floorY))
                 return StepResult.Blocked;   // впереди обрыв больше ступеньки
 
-            transform.position = new Vector3(dest.x, floorHit.point.y, dest.z);
+            transform.position = new Vector3(dest.x, floorY, dest.z);
             LineActivator.MonsterCrossed(from, transform.position, transform);
             return StepResult.Moved;
         }
+
+        /// Only sector floors carry a monster (tmfloorz knows nothing of other
+        /// things). Taking any collider let one walk off a ledge onto the head
+        /// of an actor below and hang there once that actor died or left.
+        static bool TryFindFloor(Vector3 from, float range, out float y)
+        {
+            int count = Physics.RaycastNonAlloc(from, Vector3.down, RaycastScratch.Hits,
+                range, ~0, QueryTriggerInteraction.Ignore);
+            y = float.NegativeInfinity;
+            for (int i = 0; i < count; i++)
+            {
+                var hit = RaycastScratch.Hits[i];
+                if (hit.collider.gameObject.name == "Floor" && hit.point.y > y)
+                    y = hit.point.y;
+            }
+            return !float.IsNegativeInfinity(y);
+        }
+
+        /// One chase step in a compass direction; true when the monster moved.
+        public bool StepForTest(Dir8 dir) => Step(dir) == StepResult.Moved;
 
         void UseDoorAhead()
         {
