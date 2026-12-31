@@ -1,12 +1,10 @@
-"""Blur sphere (thing 2024, PINSA0): solid mesh + greys painted from shape.
+"""Blur sphere (thing 2024, PINSA0): round solid mesh + greys painted from shape.
 
-TRELLIS returned a true ball with the triangular pit, but the pit runs into a
-second hollow at the centre and the pupil came back cyan, below the middle.
-The pit gets a floor, the pupil its own ball where the sprite has it, and the
-paint (make_flask_model.py's method) follows the sprite: black triangle, three
-dark creases, grey lobes and a glint. In game it spins, so the light comes from
-above rather than from the viewer, and the creases run on over the sides to meet
-behind: the ball stays three-lobed when the pit is out of sight.
+The sprite's dark eye sits on one side only, and in game the sphere spins: a pit
+in front and a plain back read as two different things. The user chose the plain
+side for all of it, so TRELLIS's round back half is used twice and its pitted
+front is dropped. Paint (make_flask_model.py's method): grey lobes lit from
+above, three dark creases meeting on either side, and the sprite's glint.
 
 Usage: python Tools/make_blursphere_model.py --out <dir>
 """
@@ -26,15 +24,7 @@ from make_key_model import simplify
 GLB = REPO / "Textures/Trellis2/GLB/PINSA0_2026-12-29T150434.315.glb"
 LUMP = "PINSA0"
 ROUND = np.array([1.0, 0.95, 1.04])     # the drawing was 4% too tall
-PUPIL, PUPIL_R = np.array([0.0, 0.0, 0.265]), 0.066
-TRIANGLE = np.array([[0.0, 0.185], [-0.165, -0.115], [0.165, -0.115]])
 CREASE_END = np.array([[0.0, 0.47], [-0.41, -0.20], [0.41, -0.20]])
-
-
-def to_segment(p, a, b):
-    d = b - a
-    t = np.clip(((p - a) @ d) / (d @ d), 0, 1)
-    return np.linalg.norm(p - a - t[..., None] * d, axis=-1)
 
 
 def ball(centre, radii):
@@ -52,13 +42,20 @@ def main():
 
     m = trimesh.load(GLB, force="mesh")
     v, t = np.asarray(m.vertices) * ROUND, np.asarray(m.faces)
-    old = v[t].mean(1) - np.array([0.0, -0.01, 0.25]) * ROUND
-    t = t[np.linalg.norm(old, axis=1) > 0.085]      # TRELLIS's own pupil
-    for bv, bf in (ball([0, 0, -0.10], [0.30, 0.30, 0.335]), ball(PUPIL, PUPIL_R)):
-        t = np.r_[t, bf + len(v)]
-        v = np.r_[v, bv]
+    bv, bf = ball([0, 0, -0.10], [0.30, 0.30, 0.335])       # floor for the pit
+    v, t = np.r_[v, bv], np.r_[t, bf + len(v)]
+    skin = checked_solid(v, t, seal=(4, 8, 16))[0]
 
-    skin, st, normal, cavity = checked_solid(v, t, seal=(4, 8, 16))
+    # The ball by direction from its centre, both halves from the back one.
+    sphere = trimesh.creation.icosphere(subdivisions=6)
+    d, st = np.asarray(sphere.vertices), np.asarray(sphere.faces)
+    back = np.where(d[:, 2:] > 0, d * [-1, 1, -1], d)
+    rad = np.linalg.norm(skin, axis=1)
+    near = cKDTree(skin / rad[:, None]).query(back, k=64, workers=-1)[1]
+    r = np.median(rad[near], 1)
+    print("radius", r.min().round(3), r.max().round(3))
+    skin = d * r[:, None]
+    normal = np.asarray(trimesh.Trimesh(skin, st, process=False).vertex_normals)
     low, lt = simplify(skin, st, a.tris)
     verts, tris, cuv, pos = unwrap(low, lt, np.eye(3), LUMP, out)
     near = cKDTree(skin).query(pos.reshape(-1, 3), workers=-1)[1]
@@ -75,32 +72,17 @@ def main():
     # Grey lobes, lit from above.
     s = 10 + 66 * smooth(-1.0, 1.0, nrm[..., 1])
 
-    # The triangle and its creases: signed distance to the opening.
-    edge = np.full(x.shape, 9.0)
-    inside = np.ones(x.shape, bool)
-    for i in range(3):
-        p0, p1 = TRIANGLE[i], TRIANGLE[(i + 1) % 3]
-        edge = np.minimum(edge, to_segment(xy, p0, p1))
-        d = p1 - p0
-        inside &= d[0] * (xy[..., 1] - p0[1]) - d[1] * (xy[..., 0] - p0[0]) > 0
-    ahead = smooth(0.0, 0.22, z)
-    s *= 1 - 0.88 * ahead * (1 - smooth(0.0, 0.10, edge))
-    # Creases: three half-planes through the axis of the pit.
+    # Creases: three half-planes through the z axis.
     crease = np.min([np.where(xy @ d > 0, np.abs(xy @ [-d[1], d[0]]),
                               np.hypot(x, y))
                      for d in CREASE_END / np.linalg.norm(CREASE_END, axis=1)[:, None]], 0)
     s *= 1 - 0.75 * (1 - smooth(0.0, 0.07, crease))
-    s = np.where(front & inside, 2, s)
 
     # The sprite's glint, upper right on either side.
     side = np.where(front, x, -x)
     s += 95 * (1 - smooth(0.0, 0.13, np.hypot(side - 0.15, y - 0.225))) ** 1.3
 
     img = pick(ramp, level[np.clip(s, 0, 159).astype(int)])
-    pupil = np.linalg.norm(pos - PUPIL, axis=-1) < PUPIL_R + 0.006
-    glow = 70 + 40 * nrm[..., 1]
-    img[pupil] = pick(ramp, level[np.clip(glow, 0, 159).astype(int)])[pupil]
-
     tex = Image.fromarray(np.dstack(
         [np.clip(img.round(), 0, 255), np.full((SIZE, SIZE), 255)]).astype(np.uint8))
     tex.save(out / f"{LUMP}_albedo.png")
