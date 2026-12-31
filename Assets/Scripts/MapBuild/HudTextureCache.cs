@@ -200,7 +200,8 @@ namespace Doom.MapBuild
                 slot.NativeImage,
                 applyDedither: active.WorldDedither,
                 applyAlphaBleed: true,
-                applySharpen: true,
+                // Panel art is final to the texel; sharpening would ring its edges.
+                applySharpen: redraw == null || !HudRedrawAllowlist.IsPanelArt(name),
                 redraw: redraw);
         }
 

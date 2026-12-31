@@ -65,7 +65,7 @@ namespace Doom.Stage3.PlayTests
         }
 
         [UnityTest]
-        public IEnumerator Hud_enhanced_is_4x_with_native_placement_dims()
+        public IEnumerator Hud_enhanced_is_3x_with_native_placement_dims()
         {
             LogAssert.ignoreFailingMessages = true;
             yield return null;
@@ -84,8 +84,8 @@ namespace Doom.Stage3.PlayTests
 
                 Assert.IsTrue(cache.TryGet("STBAR", WorldTextureVariant.Enhanced4X, out var enhanced));
                 Assert.IsTrue(enhanced.IsValid);
-                Assert.AreEqual(nativeTexW * 4, enhanced.Texture.width);
-                Assert.AreEqual(nativeTexH * 4, enhanced.Texture.height);
+                Assert.AreEqual(nativeTexW * HudRedrawAllowlist.PanelScale, enhanced.Texture.width);
+                Assert.AreEqual(nativeTexH * HudRedrawAllowlist.PanelScale, enhanced.Texture.height);
                 // Placement from PatchHeader — not texture dims.
                 Assert.AreEqual(headerW, enhanced.Width);
                 Assert.AreEqual(headerH, enhanced.Height);
@@ -181,7 +181,7 @@ namespace Doom.Stage3.PlayTests
             {
                 Assert.IsTrue(cache.TryGet("STBAR", out var hud));
                 Assert.IsTrue(cache.TryGet("STBAR", WorldTextureVariant.Native, out var hudNative));
-                Assert.AreEqual(hudNative.Texture.width * 4, hud.Texture.width);
+                Assert.AreEqual(hudNative.Texture.width * HudRedrawAllowlist.PanelScale, hud.Texture.width);
                 Assert.AreEqual(hudNative.Width, hud.Width);
 
                 // Menus / intermission / title stay native even under Enhanced.
@@ -270,7 +270,7 @@ namespace Doom.Stage3.PlayTests
             Assert.IsNull(gfx.LastError, gfx.LastError);
 
             Assert.IsTrue(loader.HudTextures.TryGet("STBAR", out var enhancedHud));
-            Assert.AreEqual(classicHudTex.width * 4, enhancedHud.Texture.width);
+            Assert.AreEqual(classicHudTex.width * HudRedrawAllowlist.PanelScale, enhancedHud.Texture.width);
             Assert.AreEqual(hudW, enhancedHud.Width);
             Assert.AreEqual(hudH, enhancedHud.Height);
 

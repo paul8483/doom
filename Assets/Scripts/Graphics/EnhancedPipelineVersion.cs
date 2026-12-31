@@ -130,6 +130,9 @@ namespace Doom.Graphics
         // grey plates incl. the AQF051 lift floor, dark grates, light panels
         // with flicker grids pinned, specials; AQF003/AQF055 composition
         // re-rolls); v43 packs hold Super-xBR output under those names.
-        public const int Value = 45;
+        // v46: HUD wave 3 (2026-12-31) — panel, ARMS, keys and digits redrawn
+        // smooth at 8x, face rims cleaned; never shipped.
+        // v47: the same drawings as 3x pixel art.
+        public const int Value = 47;
     }
 }

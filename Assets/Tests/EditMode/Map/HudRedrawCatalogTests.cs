@@ -48,11 +48,18 @@ namespace Doom.Map.Tests
         }
 
         [Test]
-        public void Allowlist_scale_matches_superxbr_slot()
+        public void Panel_art_is_3x_and_faces_4x()
         {
-            Assert.AreEqual(4, HudRedrawAllowlist.Scale,
-                "HUD redraws occupy the Enhanced4X slot — placement is "
-                + "native-header based, so the multiple is a hard contract");
+            Assert.AreEqual(3, HudRedrawAllowlist.ScaleFor("STBAR"));
+            Assert.AreEqual(3, HudRedrawAllowlist.ScaleFor("STTNUM0"));
+            Assert.AreEqual(4, HudRedrawAllowlist.ScaleFor("STFST00"));
+
+            var native = Opaque(7, 5);
+            HudRedrawCatalog.SetOverrideForTests("STKEYS0", Opaque(28, 20));
+            Assert.IsFalse(HudRedrawCatalog.TryGet("STKEYS0", native, out _),
+                "4x is the old key contract");
+            HudRedrawCatalog.SetOverrideForTests("STKEYS0", Opaque(21, 15));
+            Assert.IsTrue(HudRedrawCatalog.TryGet("STKEYS0", native, out _));
         }
     }
 }

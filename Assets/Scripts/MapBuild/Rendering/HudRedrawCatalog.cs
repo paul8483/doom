@@ -6,7 +6,7 @@ namespace Doom.MapBuild.Rendering
 {
     /// Loads display-grade HUD redraws (Resources/EnhancedHud/&lt;NAME&gt;.png)
     /// for allowlisted status-bar patches and hands them to the Enhanced HUD
-    /// job as the finished 4× level (the Super-xBR slot). Main-thread only
+    /// job as the finished level (the Super-xBR slot). Main-thread only
     /// (Resources.Load). Invalid or missing files fall back per item.
     public static class HudRedrawCatalog
     {
@@ -34,8 +34,8 @@ namespace Doom.MapBuild.Rendering
         /// Drop decoded images once a warm consumed them (see WorldRedrawCatalog).
         public static void ReleaseDecoded() => cache.Clear();
 
-        /// True when a valid redraw exists for the patch at 4× the native
-        /// size. Returns the decoded top-down RGBA image ready for the job.
+        /// True when a valid redraw exists for the patch at the size
+        /// HudRedrawAllowlist.ScaleFor asks for. Returns the decoded top-down RGBA image ready for the job.
         public static bool TryGet(string name, DecodedImage native, out DecodedImage redraw)
         {
             redraw = null;
@@ -43,7 +43,7 @@ namespace Doom.MapBuild.Rendering
 
             if (overrides.TryGetValue(name, out var injected))
             {
-                if (!SizeValid(injected, native)) return false;
+                if (!SizeValid(name, injected, native)) return false;
                 redraw = injected;
                 return true;
             }
@@ -64,11 +64,11 @@ namespace Doom.MapBuild.Rendering
 
             var decoded = WorldRedrawCatalog.ToDecodedTopDown(resource);
             Resources.UnloadAsset(resource);
-            if (!SizeValid(decoded, native))
+            if (!SizeValid(name, decoded, native))
             {
                 Debug.LogWarning(
                     $"HudRedrawCatalog: {name} redraw is {decoded.Width}x{decoded.Height}, " +
-                    $"want {native.Width * HudRedrawAllowlist.Scale}x{native.Height * HudRedrawAllowlist.Scale} — Super-xBR fallback");
+                    $"want {native.Width * HudRedrawAllowlist.ScaleFor(name)}x{native.Height * HudRedrawAllowlist.ScaleFor(name)} — Super-xBR fallback");
                 rejected.Add(name);
                 return false;
             }
@@ -78,9 +78,9 @@ namespace Doom.MapBuild.Rendering
             return true;
         }
 
-        static bool SizeValid(DecodedImage redraw, DecodedImage native) =>
+        static bool SizeValid(string name, DecodedImage redraw, DecodedImage native) =>
             redraw != null &&
-            redraw.Width == native.Width * HudRedrawAllowlist.Scale &&
-            redraw.Height == native.Height * HudRedrawAllowlist.Scale;
+            redraw.Width == native.Width * HudRedrawAllowlist.ScaleFor(name) &&
+            redraw.Height == native.Height * HudRedrawAllowlist.ScaleFor(name);
     }
 }

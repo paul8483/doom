@@ -7,10 +7,10 @@ using Doom.Wad;
 namespace Doom.Map.Tests
 {
     /// HUD redraw assets (Resources/EnhancedHud): every allowlisted status-bar
-    /// patch ships a PNG at exactly 4x its native patch size whose transparent
-    /// share stays close to the native's (digits and keys carry real holes —
-    /// a redraw that fills or grows them would change the glyph's silhouette
-    /// on screen). Decoding goes through raw PNG bytes so the suite stays
+    /// patch ships a PNG at exactly ScaleFor(name) times its native size. Faces
+    /// keep the native's transparent share. The wave-3 panel art changed
+    /// the glyph shapes on purpose, so for them only opaque-stays-opaque and
+    /// holed-stays-holed is pinned. Decoding goes through raw PNG bytes so the suite stays
     /// green under -nographics.
     public class HudRedrawAssetTests
     {
@@ -33,7 +33,7 @@ namespace Doom.Map.Tests
         }
 
         [Test]
-        public void Every_allowlisted_hud_redraw_is_4x_with_native_holes()
+        public void Every_allowlisted_hud_redraw_has_its_contract_size_and_holes()
         {
             if (HudRedrawAllowlist.Lumps.Length == 0)
                 Assert.Pass("allowlist empty — HUD redraws not installed yet");
@@ -54,10 +54,10 @@ namespace Doom.Map.Tests
                 var tex = LoadPng(path);
                 try
                 {
-                    Assert.AreEqual(native.Width * HudRedrawAllowlist.Scale, tex.width,
-                        name + ": redraw width must be exactly 4x");
-                    Assert.AreEqual(native.Height * HudRedrawAllowlist.Scale, tex.height,
-                        name + ": redraw height must be exactly 4x");
+                    Assert.AreEqual(native.Width * HudRedrawAllowlist.ScaleFor(name), tex.width,
+                        name + ": redraw width off contract");
+                    Assert.AreEqual(native.Height * HudRedrawAllowlist.ScaleFor(name), tex.height,
+                        name + ": redraw height off contract");
 
                     var pixels = tex.GetPixels32();
                     int holes = 0;
@@ -70,6 +70,14 @@ namespace Doom.Map.Tests
                     for (int i = 3; i < rgba.Length; i += 4)
                         if (rgba[i] < 128) nativeHoles++;
                     double nativeShare = 400.0 * nativeHoles / rgba.Length;
+
+                    if (HudRedrawAllowlist.IsPanelArt(name))
+                    {
+                        Assert.AreEqual(nativeShare > 0, redrawShare > 0,
+                            name + ": opacity differs from native");
+                        Assert.Less(redrawShare, 85.0, name + ": nearly empty");
+                        continue;
+                    }
 
                     Assert.That(redrawShare,
                         Is.EqualTo(nativeShare).Within(MaxHolesDriftPp),

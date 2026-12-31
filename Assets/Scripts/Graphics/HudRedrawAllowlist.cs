@@ -1,7 +1,7 @@
 namespace Doom.Graphics
 {
     /// Status-bar UI patch names whose Enhanced texture is a display-grade
-    /// GPT redraw (Resources/EnhancedHud/&lt;NAME&gt;.png, exactly 4× native)
+    /// GPT redraw (Resources/EnhancedHud/&lt;NAME&gt;.png, exactly <see cref="ScaleFor"/>× native)
     /// instead of the Super-xBR upscale. Provenance lives in
     /// Textures/HudRedraw/&lt;NAME&gt;/ (native export, prompt, redraw).
     /// The list grows per accepted set, like the world allowlist.
@@ -9,10 +9,23 @@ namespace Doom.Graphics
     {
         public const string ResourcesFolder = "EnhancedHud";
 
-        /// Redraws are authored at exactly this multiple of the native patch
-        /// size (the slot the Super-xBR 4× occupies today). Placement stays
-        /// native-header based, so the multiple is a hard contract.
+        /// Face redraws are pixel art at exactly this multiple of the native
+        /// patch size, drawn Point. Placement stays native-header based, so
+        /// the multiple is a hard contract.
         public const int Scale = 4;
+
+        /// HUD wave 3 (2026-12-31): the panel, ARMS inset, keys and digits are
+        /// 3x pixel art. A smooth 8x version was rejected in game: too clean
+        /// next to the pixel face and the rest of the picture.
+        public const int PanelScale = 3;
+
+        /// True for the 3x panel, keys and digits, false for the face (STF*).
+        public static bool IsPanelArt(string name) =>
+            Contains(name) &&
+            !name.StartsWith("STF", System.StringComparison.OrdinalIgnoreCase);
+
+        public static int ScaleFor(string name) =>
+            IsPanelArt(name) ? PanelScale : Scale;
 
         /// HUD wave 1 set A (2026-08-28): the status-bar plate and the ARMS
         /// inset — labels, bezels and LED strip pinned one-to-one (digits,
@@ -37,11 +50,8 @@ namespace Doom.Graphics
             "STTNUM8",
             "STTNUM9",
             "STTPRCNT",
-            // Set C (2026-08-28): the 4x6 small digits are deterministic
-            // nearest-4x of the native (Tools/make_hud_crisp_redraw.py) —
-            // at 24 pixels every texel is load-bearing and two GPT passes
-            // mangled the interiors; the crisp Classic look in the redraw
-            // slot is the honest fix for the Super-xBR smear.
+            // The 4x6 small digits: two GPT passes mangled them, so they are
+            // drawn as strokes by Tools/assemble_hud_digits.py (wave 3).
             "STGNUM0",
             "STGNUM1",
             "STGNUM2",
