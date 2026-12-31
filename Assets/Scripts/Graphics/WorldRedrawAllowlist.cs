@@ -174,6 +174,9 @@ namespace Doom.Graphics
         /// light band, jump 59 vs native 58) — the seam validator's
         /// FAIL there is the clean-interior artifact, accepted as is.
         /// AQF* flat coverage on E1 is now COMPLETE.
+        /// CONS1_* 2026-12-31: the ceiling computer console (user screenshot,
+        /// E1M7 sector 209). The four flats are one picture in four turns, so
+        /// only CONS1_1 is drawn and the rest are its rotations.
         /// Names are WAD texture/flat names.
         public static readonly string[] Names =
         {
@@ -368,6 +371,10 @@ namespace Doom.Graphics
             "COMPWERD",
             "COMPWERE",
             "COMPWERF",
+            "CONS1_1",
+            "CONS1_5",
+            "CONS1_7",
+            "CONS1_9",
             "CRATE1",
             "CRATE2",
             "CRATE3",

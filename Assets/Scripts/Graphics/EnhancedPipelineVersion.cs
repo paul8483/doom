@@ -133,6 +133,8 @@ namespace Doom.Graphics
         // v46: HUD wave 3 (2026-12-31) — panel, ARMS, keys and digits redrawn
         // smooth at 8x, face rims cleaned; never shipped.
         // v47: the same drawings as 3x pixel art.
-        public const int Value = 47;
+        // v48: the CONS1_1/5/7/9 computer console flats (2026-12-31); v47
+        // packs hold Super-xBR output under those names.
+        public const int Value = 48;
     }
 }

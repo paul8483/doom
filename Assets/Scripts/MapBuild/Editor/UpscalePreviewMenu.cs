@@ -68,6 +68,8 @@ namespace Doom.MapBuild.Editor
             "AQF052", "AQF055", "AQF057", "AQF058", "AQF059", "AQF060",
             "AQF065", "AQF067", "AQF068", "AQF069", "AQF070", "AQF071",
             "AQF072", "AQF073", "AQF075",
+            // The computer console (2026-12-31): one picture in four turns.
+            "CONS1_1", "CONS1_5", "CONS1_7", "CONS1_9",
         };
 
         [MenuItem("Tools/Doom/Dump Upscale Preview")]
