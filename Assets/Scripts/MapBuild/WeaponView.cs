@@ -39,6 +39,7 @@ namespace Doom.MapBuild
         float flashDelayLeft;
         bool flashRandomHold;
         PlayerHealth health;
+        PlayerInventory inventory;
         PlayerDeathHandler deathHandler;
         bool lowering;
         float lowerY;
@@ -159,12 +160,31 @@ namespace Doom.MapBuild
                 t, 0, 0, VirtualScreenRenderer.Width, ViewHeightPx);
             GUI.BeginClip(clip);
 
+            // Partial invisibility: the weapon turns into a shimmering shadow,
+            // with the spectre's translucency.
+            var tint = GUI.color;
+            if (DrawsShadow)
+                GUI.color = new Color(0.45f, 0.45f, 0.45f,
+                    0.5f + 0.05f * Mathf.Sin(Time.time * 13f));
+
             int frame = anim != null ? anim.FireFrames[animIdx] : def.IdleFrame;
             DrawPatch(def.Sprite, frame, sx, sy, t, clip);
             if (anim != null && flashLeft > 0f && anim.FlashSprite != null)
                 DrawPatch(anim.FlashSprite, anim.FlashFrames[flashIdx], sx, sy, t, clip);
 
+            GUI.color = tint;
             GUI.EndClip();
+        }
+
+        /// The inventory joins the player after this view, hence the lazy lookup.
+        public bool DrawsShadow
+        {
+            get
+            {
+                if (inventory == null && weapons != null)
+                    inventory = weapons.GetComponent<PlayerInventory>();
+                return inventory != null && inventory.Powers.WeaponIsShadow;
+            }
         }
 
         float BobAmplitudePx()

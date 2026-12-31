@@ -599,6 +599,9 @@ namespace Doom.MapBuild
             if (target == null) return;
             Vector3 origin = EyePos();
             Vector3 baseDir = (TargetCenter() - origin).normalized;
+            if (TargetIsShadow())
+                baseDir = Quaternion.AngleAxis(
+                    MonsterRules.ShadowHitscanOffsetDeg(rng), Vector3.up) * baseDir;
             float rangeM = HitscanRules.HitscanRangeDoom * worldScale;
             for (int i = 0; i < count; i++)
             {
@@ -629,8 +632,28 @@ namespace Doom.MapBuild
         {
             if (target == null) return;
             Vector3 from = transform.position + Vector3.up * (def.MissileSpawnHeight * worldScale);
+            Vector3 to = TargetCenter();
+            if (TargetIsShadow())
+                to = from + Quaternion.AngleAxis(
+                    MonsterRules.ShadowMissileOffsetDeg(rng), Vector3.up) * (to - from);
             // Launch SFX is owned by MonsterBrain (RangedAttack / DSFIRSHT).
-            Projectile.Launch(cache, def, worldScale, rng, from, TargetCenter(), health, sound, doomEdNum);
+            Projectile.Launch(cache, def, worldScale, rng, from, to, health, sound, doomEdNum);
+        }
+
+        /// MF_SHADOW: a player under the blur sphere, or a spectre.
+        bool TargetIsShadow()
+        {
+            if (target.TryGetComponent<PlayerInventory>(out var inventory))
+                return inventory.Powers.Invisible;
+            return target.TryGetComponent<MonsterController>(out var monster)
+                && monster.DoomEdNum == 58;
+        }
+
+        /// One ranged attack at `to` now, without waiting for the brain.
+        public void ShootForTest(Transform to)
+        {
+            target = to;
+            if (def.HasMissile) Missile(); else Hitscan(def.HitscanCount);
         }
     }
 }

@@ -40,6 +40,8 @@ namespace Doom.Game
 
         public bool Berserk { get; }
         public int IronFeetTics { get; }
+        /// Partial invisibility left (save v11; zero in older saves).
+        public int InvisibilityTics { get; private set; }
 
         /// <see cref="DoomRandom"/> table index (0..255).
         public int RandomIndex { get; }
@@ -397,7 +399,7 @@ namespace Doom.Game
                     out var snapshot, out string error))
                 throw new InvalidOperationException("Capture produced invalid snapshot: " + error);
 
-            return snapshot;
+            return snapshot.WithInvisibility(powers.InvisibilityTics);
         }
 
         public void ApplyTo(
@@ -422,8 +424,16 @@ namespace Doom.Game
                 OwnsChainsaw, OwnsPlasmaRifle, OwnsBfg9000, CurrentWeapon,
                 HasPendingWeapon ? (WeaponId?)PendingWeapon : null);
             keys.RestoreBits(KeyBits);
-            powers.Restore(Berserk, IronFeetTics);
+            powers.Restore(Berserk, IronFeetTics, InvisibilityTics);
             random.Restore(RandomIndex);
+        }
+
+        public PlayerSnapshot WithInvisibility(int tics)
+        {
+            if (tics < 0) throw new ArgumentOutOfRangeException(nameof(tics));
+            var copy = (PlayerSnapshot)MemberwiseClone();
+            copy.InvisibilityTics = tics;
+            return copy;
         }
 
         static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
@@ -472,6 +482,7 @@ namespace Doom.Game
                    && (!HasPendingWeapon || PendingWeapon == other.PendingWeapon)
                    && KeyBits == other.KeyBits
                    && Berserk == other.Berserk && IronFeetTics == other.IronFeetTics
+                   && InvisibilityTics == other.InvisibilityTics
                    && RandomIndex == other.RandomIndex;
         }
 
@@ -484,6 +495,6 @@ namespace Doom.Game
                     OwnsShotgun, OwnsChaingun),
                 HashCode.Combine(OwnsRocketLauncher, OwnsChainsaw, OwnsPlasmaRifle,
                     OwnsBfg9000, HasPendingWeapon, (int)PendingWeapon, Berserk, IronFeetTics),
-                HashCode.Combine(RandomIndex, (int)CurrentWeapon, KeyBits));
+                HashCode.Combine(RandomIndex, (int)CurrentWeapon, KeyBits, InvisibilityTics));
     }
 }

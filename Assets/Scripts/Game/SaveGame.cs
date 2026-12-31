@@ -16,7 +16,8 @@ namespace Doom.Game
         /// Ultra-Violence, the port's only skill until the difficulty menu).
         /// v10: per-sector floor flat + special, so a floor changed by a
         /// "…and change" special stays changed after a load.
-        public const int SchemaVersion = 10;
+        /// v11: partial invisibility tics.
+        public const int SchemaVersion = 11;
         /// ASCII 'D','S','A','V' — little-endian uint 0x56415344.
         public const uint Magic = 0x56415344;
 

@@ -367,7 +367,7 @@ namespace Doom.Stage3.PlayTests
                 "soulsphere skull ball should spin like the armor bonus");
             Object.Destroy(soulGo);
 
-            foreach (int keyNum in new[] { 5, 13, 6, 2026 })
+            foreach (int keyNum in new[] { 5, 13, 6, 2024, 2026 })
             {
                 var keyGo = new GameObject("Spin_" + keyNum,
                     typeof(MeshFilter), typeof(MeshRenderer));
@@ -378,22 +378,6 @@ namespace Doom.Stage3.PlayTests
                     "the mark or screen is on one side only, so it has to come round");
                 Object.Destroy(keyGo);
             }
-
-            var eye = Camera.main;
-            GameObject eyeGo = null;
-            if (eye == null)
-            {
-                eyeGo = new GameObject("Eye") { tag = "MainCamera" };
-                eye = eyeGo.AddComponent<Camera>();
-            }
-            var blurGo = new GameObject("Face_2024",
-                typeof(MeshFilter), typeof(MeshRenderer));
-            blurGo.transform.position = eye.transform.position +
-                new Vector3(-3f, -1f, 2f);
-            var blur = ExperimentalPickupModel.TryAttach(
-                blurGo, 2024, worldScale, billboard: null);
-            Assert.That(blur.FacesCameraForTest, Is.True);
-            Assert.That(blur.SpinsForTest, Is.False);
 
             Quaternion bonusBefore =
                 bonusGo.transform.Find("Enhanced3DModel").rotation;
@@ -407,7 +391,6 @@ namespace Doom.Stage3.PlayTests
             {
                 bonus.SetEnhancedForTest(true);
                 armor.SetEnhancedForTest(true);
-                blur.SetEnhancedForTest(true);
                 yield return null;
                 elapsed += Time.deltaTime;
             }
@@ -423,14 +406,6 @@ namespace Doom.Stage3.PlayTests
                     armorGo.transform.Find("Enhanced3DModel").rotation),
                 Is.LessThan(0.01f), "green armor mesh should stay put");
 
-            Vector3 toEye = eye.transform.position - blurGo.transform.position;
-            toEye.y = 0f;
-            Assert.That(Vector3.Angle(
-                    blurGo.transform.Find("Enhanced3DModel").forward, toEye),
-                Is.LessThan(1f), "the blur sphere keeps its face to the player");
-
-            Object.Destroy(blurGo);
-            if (eyeGo != null) Object.Destroy(eyeGo);
             Object.Destroy(bonusGo);
             Object.Destroy(armorGo);
             yield return null;
@@ -460,6 +435,68 @@ namespace Doom.Stage3.PlayTests
             {
                 "PMAPA0_albedo", "PMAPB0_albedo", "PMAPC0_albedo", "PMAPD0_albedo",
             }));
+
+            // It was a decoration until 2026-12-31: the player walked through it.
+            Assert.That(map.GetComponent<ThingPickup>(), Is.Not.Null);
+            int items = LevelStatsTracker.Instance.Stats.Items;
+            map.transform.position = GameObject.Find("Player").transform.position;
+            for (int i = 0; i < 5 && map != null; i++) yield return null;
+            Assert.That(map == null, Is.True, "touching the map takes it");
+            Assert.That(LevelStatsTracker.Instance.Stats.Items, Is.EqualTo(items + 1));
+        }
+
+        /// The E1M3 blur sphere was a decoration: the player walked through it.
+        [UnityTest]
+        public IEnumerator Blur_sphere_on_E1M3_is_taken_and_spoils_monster_aim()
+        {
+            yield return LoadLevel("E1M3");
+            var player = GameObject.Find("Player");
+            var inv = player.GetComponent<PlayerInventory>();
+            var view = Object.FindFirstObjectByType<WeaponView>();
+            yield return SettleOnFloor(player.GetComponent<CharacterController>());
+
+            ThingPickup sphere = null;
+            foreach (var p in Object.FindObjectsByType<ThingPickup>(FindObjectsSortMode.None))
+                if (p.DoomedNum == 2024) sphere = p;
+            Assert.That(sphere, Is.Not.Null, "the sphere on E1M3 must be a pickup");
+            Assert.That(view.DrawsShadow, Is.False);
+
+            MonsterController imp = null;
+            foreach (var m in Object.FindObjectsByType<MonsterController>(FindObjectsSortMode.None))
+                if (m.DoomEdNum == 3001) imp = m;
+            Assert.That(imp, Is.Not.Null);
+            foreach (var m in Object.FindObjectsByType<MonsterController>(FindObjectsSortMode.None))
+                m.enabled = false;
+            Assert.That(MissileSpread(imp, player.transform), Is.LessThan(0.01f),
+                "a visible player is aimed at exactly");
+
+            sphere.transform.position = player.transform.position;
+            for (int i = 0; i < 5 && sphere != null; i++) yield return null;
+            Assert.That(sphere == null, Is.True, "touching the sphere takes it");
+            Assert.That(inv.Powers.InvisibilityTics, Is.GreaterThan(2000));
+            Assert.That(view.DrawsShadow, Is.True);
+            Assert.That(MissileSpread(imp, player.transform), Is.GreaterThan(3f),
+                "monsters aim wide at an invisible player");
+        }
+
+        /// Widest horizontal angle between 24 fireballs thrown at one spot.
+        static float MissileSpread(MonsterController imp, Transform at)
+        {
+            float min = float.MaxValue, max = float.MinValue;
+            for (int i = 0; i < 24; i++)
+            {
+                imp.ShootForTest(at);
+                var p = Object.FindFirstObjectByType<Projectile>();
+                Vector3 dir = p.VelocityForTest;
+                Vector3 straight = at.position - imp.transform.position;
+                float a = Vector3.SignedAngle(
+                    new Vector3(straight.x, 0f, straight.z),
+                    new Vector3(dir.x, 0f, dir.z), Vector3.up);
+                min = Mathf.Min(min, a);
+                max = Mathf.Max(max, a);
+                Object.DestroyImmediate(p.gameObject);
+            }
+            return max - min;
         }
 
         [UnityTest]

@@ -315,6 +315,7 @@ namespace Doom.Game
                 // v9: campaign skill trails the world so every offset the
                 // legacy readers walk stays where it was.
                 w.Write((byte)save.Skill);
+                w.Write(save.Player.InvisibilityTics); // v11, trailing likewise
                 w.Flush();
                 return ms.ToArray();
             }
@@ -346,6 +347,16 @@ namespace Doom.Game
                             return false;
                         }
                         skill = (Doom.Things.Skill)raw;
+                    }
+                    if (version >= 11)
+                    {
+                        int tics = r.ReadInt32();
+                        if (tics < 0)
+                        {
+                            error = "Invisibility tics must be non-negative.";
+                            return false;
+                        }
+                        player = player.WithInvisibility(tics);
                     }
                     if (ms.Position != ms.Length)
                     {

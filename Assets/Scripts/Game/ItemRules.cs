@@ -23,6 +23,7 @@ namespace Doom.Game
     public static class ItemRules
     {
         public const int IronFeetDurationTics = 60 * 35; // 2100
+        public const int InvisibilityDurationTics = 60 * 35; // INVISTICS
 
         public static bool TryPickup(int doomedNum, PickupContext ctx) =>
             TryPickup(doomedNum, ctx, dropped: false);
@@ -62,6 +63,14 @@ namespace Doom.Game
                 case 2025:
                     ctx.Powers.GiveIronFeet(IronFeetDurationTics);
                     return true;
+
+                case 2024:
+                    ctx.Powers.GiveInvisibility(InvisibilityDurationTics);
+                    return true;
+
+                // Computer map: taken, heard and counted; there is no automap
+                // for pw_allmap to reveal.
+                case 2026: return true;
 
                 case 2001: return PickWeapon(ctx, WeaponId.Shotgun, AmmoType.Shells, Ammo(ctx, Clips(8, dropped)));
                 case 2002: return PickWeapon(ctx, WeaponId.Chaingun, AmmoType.Bullets, Ammo(ctx, Clips(20, dropped)));
@@ -105,7 +114,7 @@ namespace Doom.Game
                 case 2011: case 2012: case 2014: case 2013:
                 case 2018: case 2019: case 2015:
                 case 5: case 40: case 13: case 38: case 6: case 39:
-                case 8: case 2023: case 2025:
+                case 8: case 2023: case 2024: case 2025: case 2026:
                 case 2001: case 2002: case 2003: case 2004: case 2005: case 2006:
                 case 2007: case 2048: case 2008: case 2049: case 2010: case 2046:
                 case 2047: case 17:

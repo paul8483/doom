@@ -277,8 +277,6 @@ namespace Doom.Map.Tests
             {
                 case 82:   // super shotgun (Doom II)
                 case 2022: // invuln
-                case 2024: // invis
-                case 2026: // map
                 case 2045: // light amp
                 case 83:   // megasphere
                     return true;

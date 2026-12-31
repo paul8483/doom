@@ -22,6 +22,8 @@ namespace Doom.MapBuild
         ExperimentalProjectileModel model;
         Rendering.ProjectileLight flightLight;
 
+        public Vector3 VelocityForTest => velocity;
+
         int flyIdx;
         float flyLeft;
         bool exploding;

@@ -4,8 +4,9 @@ TRELLIS returned a true ball with the triangular pit, but the pit runs into a
 second hollow at the centre and the pupil came back cyan, below the middle.
 The pit gets a floor, the pupil its own ball where the sprite has it, and the
 paint (make_flask_model.py's method) follows the sprite: black triangle, three
-dark creases, grey lobes, a black rim and one glint. In game it always turns its
-face to the player, as the sprite does, so the light is painted for that view.
+dark creases, grey lobes and a glint. In game it spins, so the light comes from
+above rather than from the viewer, and the creases run on over the sides to meet
+behind: the ball stays three-lobed when the pit is out of sight.
 
 Usage: python Tools/make_blursphere_model.py --out <dir>
 """
@@ -71,9 +72,8 @@ def main():
     ramp = ramp_of(greys, 64)
     level = np.interp(np.arange(0, 160), np.sort(lum), np.linspace(0, 1, len(lum)))
 
-    # Grey lobes fading out to a black rim.
-    s = 2 + 80 * smooth(0.12, 0.90, np.abs(nrm[..., 2]))
-    s += 12 * nrm[..., 1]
+    # Grey lobes, lit from above.
+    s = 10 + 66 * smooth(-1.0, 1.0, nrm[..., 1])
 
     # The triangle and its creases: signed distance to the opening.
     edge = np.full(x.shape, 9.0)
@@ -83,10 +83,13 @@ def main():
         edge = np.minimum(edge, to_segment(xy, p0, p1))
         d = p1 - p0
         inside &= d[0] * (xy[..., 1] - p0[1]) - d[1] * (xy[..., 0] - p0[0]) > 0
-    crease = np.min([to_segment(xy, TRIANGLE[i], CREASE_END[i]) for i in range(3)], 0)
-    ahead = smooth(0.0, 0.22, z)            # the creases die out at the sides
+    ahead = smooth(0.0, 0.22, z)
     s *= 1 - 0.88 * ahead * (1 - smooth(0.0, 0.10, edge))
-    s *= 1 - 0.65 * ahead * (1 - smooth(0.0, 0.07, crease))
+    # Creases: three half-planes through the axis of the pit.
+    crease = np.min([np.where(xy @ d > 0, np.abs(xy @ [-d[1], d[0]]),
+                              np.hypot(x, y))
+                     for d in CREASE_END / np.linalg.norm(CREASE_END, axis=1)[:, None]], 0)
+    s *= 1 - 0.75 * (1 - smooth(0.0, 0.07, crease))
     s = np.where(front & inside, 2, s)
 
     # The sprite's glint, upper right on either side.
@@ -95,14 +98,14 @@ def main():
 
     img = pick(ramp, level[np.clip(s, 0, 159).astype(int)])
     pupil = np.linalg.norm(pos - PUPIL, axis=-1) < PUPIL_R + 0.006
-    glow = 70 + 40 * nrm[..., 1] + 12 * nrm[..., 2]
+    glow = 70 + 40 * nrm[..., 1]
     img[pupil] = pick(ramp, level[np.clip(glow, 0, 159).astype(int)])[pupil]
 
     tex = Image.fromarray(np.dstack(
         [np.clip(img.round(), 0, 255), np.full((SIZE, SIZE), 255)]).astype(np.uint8))
     tex.save(out / f"{LUMP}_albedo.png")
-    compose([render(verts, tris, cuv, tex, q) for q in (0, 35, 90, 180)],
-            ["0", "35", "90", "180"], out / "panel.png")
+    compose([render(verts, tris, cuv, tex, q) for q in range(0, 360, 45)],
+            [str(q) for q in range(0, 360, 45)], out / "panel.png")
 
 
 if __name__ == "__main__":

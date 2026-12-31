@@ -157,7 +157,9 @@ namespace Doom.Game
             2015 => true, // armor bonus
             2013 => true, // soulsphere
             2023 => true, // berserk
+            2024 => true, // blur sphere
             2025 => true, // radiation suit
+            2026 => true, // computer map
             _ => false,
         };
     }

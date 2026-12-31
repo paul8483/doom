@@ -78,6 +78,42 @@ namespace Doom.Game.Tests
         }
 
         [Test]
+        public void Blur_sphere_gives_a_minute_of_invisibility()
+        {
+            var ctx = Fresh();
+            Assert.That(ItemRules.IsPickup(2024), Is.True);
+            Assert.That(PickupSoundTable.Get(2024), Is.EqualTo(PickupSoundKind.Power));
+            Assert.That(LevelStats.IsCountItem(2024), Is.True);
+            Assert.That(ItemRules.TryPickup(2024, ctx), Is.True);
+            var p = ctx.Powers;
+            Assert.That(p.InvisibilityTics, Is.EqualTo(2100));
+
+            p.Advance(2100 - 129);
+            Assert.That(p.WeaponIsShadow, Is.True);
+            p.Advance(1); // 128: blinking, bit 3 clear
+            Assert.That(p.WeaponIsShadow, Is.False);
+            p.Advance(1); // 127
+            Assert.That(p.WeaponIsShadow, Is.True);
+            Assert.That(p.Invisible, Is.True);
+            p.Advance(127);
+            Assert.That(p.Invisible, Is.False);
+            Assert.That(p.WeaponIsShadow, Is.False);
+
+            p.GiveInvisibility(5);
+            p.Reset();
+            Assert.That(p.Invisible, Is.False);
+        }
+
+        [Test]
+        public void Computer_map_is_taken_and_counted()
+        {
+            Assert.That(ItemRules.IsPickup(2026), Is.True);
+            Assert.That(ItemRules.TryPickup(2026, Fresh()), Is.True);
+            Assert.That(PickupSoundTable.Get(2026), Is.EqualTo(PickupSoundKind.Power));
+            Assert.That(LevelStats.IsCountItem(2026), Is.True);
+        }
+
+        [Test]
         public void Shotgun_pickup_still_works()
         {
             var ctx = Fresh();

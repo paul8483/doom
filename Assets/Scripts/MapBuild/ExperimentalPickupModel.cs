@@ -29,18 +29,12 @@ namespace Doom.MapBuild
         bool spinYaw;
         const float SpinDegreesPerSecond = 45f;
 
-        // Blur sphere: one face on a plain ball. The sprite always shows it, so
-        // the mesh turns after the player instead of spinning it out of sight.
-        bool facesCamera;
-        Transform viewer;
-
         // Computer map: one mesh, an albedo per sprite frame (screen + lights).
         Texture2D[] frameAlbedos;
         int lastFrame = -1;
 
         public Texture ShownAlbedoForTest =>
             ownedMaterials.Count > 0 ? ownedMaterials[0].mainTexture : null;
-        public bool FacesCameraForTest => facesCamera;
         public bool SpinsForTest => spinYaw;
 
         public override bool HasModel => modelRoot != null;
@@ -181,8 +175,7 @@ namespace Doom.MapBuild
             // mark sits on one side only, so it has to come round too, and so
             // does the computer map's screen.
             presentation.spinYaw = doomedNum == 2015 || doomedNum == 2013
-                || doomedNum == 2026 || keycard;
-            presentation.facesCamera = doomedNum == 2024;
+                || doomedNum == 2024 || doomedNum == 2026 || keycard;
             presentation.Init(
                 resource,
                 Mathf.Max(0.01f, heightUnits * worldScale),
@@ -564,26 +557,7 @@ namespace Doom.MapBuild
                     transform.position, Vector3.up,
                     SpinDegreesPerSecond * Time.deltaTime);
 
-            if (facesCamera && ModelVisible)
-                FaceViewer();
-
             PollSettingsController();
-        }
-
-        void FaceViewer()
-        {
-            if (viewer == null)
-            {
-                var cam = Camera.main;
-                if (cam == null) return;
-                viewer = cam.transform;
-            }
-            Vector3 to = viewer.position - transform.position;
-            to.y = 0f;
-            if (to.sqrMagnitude < 1e-6f) return;
-            var model = modelRoot.transform;
-            model.RotateAround(transform.position, Vector3.up,
-                Vector3.SignedAngle(model.forward, to, Vector3.up));
         }
 
         /// Same phase as PickupAnimator for the thing's own info.c cadence

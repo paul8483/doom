@@ -25,6 +25,7 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[1].MoverOrigin, Is.EqualTo(128f));
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 silent-crusher flag");
             Assert.That(decoded.Skill, Is.EqualTo(Skill.Easy), "v9 campaign skill");
+            Assert.That(decoded.Player.InvisibilityTics, Is.EqualTo(777), "v11 blur sphere");
             Assert.That(decoded.World.Sectors[0].FloorFlat, Is.EqualTo("FLOOR5_2"), "v10 floor flat");
             Assert.That(decoded.World.Sectors[2].MoverBehavior, Is.EqualTo(MoverBehavior.Perpetual));
             Assert.That(decoded.World.Sectors[2].MoverPhase, Is.EqualTo(MoverPhase.Stopped));
@@ -233,9 +234,10 @@ namespace Doom.Game.Tests
                 skip.Add((pos, 1));
                 pos += 1;
             }
-            // v9 trails the campaign skill byte after the world.
-            skip.Add((pos, 1));
-            pos += 1;
+            // v9 trails the campaign skill byte after the world, v11 the
+            // invisibility tics after that.
+            skip.Add((pos, 1 + V11TailBytes));
+            pos += 1 + V11TailBytes;
             Assert.That(pos, Is.EqualTo(payloadOffset + payloadLength),
                 "test walker must land exactly on the payload end");
 
@@ -270,9 +272,10 @@ namespace Doom.Game.Tests
         }
 
         const int V10SectorTailBytes = 12; // 8-byte flat name + int special
+        const int V11TailBytes = 4; // invisibility tics
 
-        /// The current encoding with every sector's v10 tail cut out (what a
-        /// v9 writer emitted); the payload length is fixed up, the version and
+        /// The current encoding with every sector's v10 tail and the v11 tail
+        /// cut out (what a v9 writer emitted); the payload length is fixed up, the version and
         /// checksum are left to the caller.
         static byte[] WithoutSectorTails(byte[] current, string wadIdentity, string mapName)
         {
@@ -289,9 +292,9 @@ namespace Doom.Game.Tests
                 for (int i = 0; i < V9SectorBytes; i++) keep.Add(current[pos + i]);
                 pos += V9SectorBytes + V10SectorTailBytes;
             }
-            for (int i = pos; i < current.Length; i++) keep.Add(current[i]);
+            for (int i = pos; i < current.Length - V11TailBytes; i++) keep.Add(current[i]);
             var result = keep.ToArray();
-            BitConverter.GetBytes(payloadLength - sectorCount * V10SectorTailBytes)
+            BitConverter.GetBytes(payloadLength - sectorCount * V10SectorTailBytes - V11TailBytes)
                 .CopyTo(result, payloadOffset - 8);
             return result;
         }
@@ -314,6 +317,25 @@ namespace Doom.Game.Tests
             Assert.That(decoded.World.Sectors[0].FloorFlat, Is.Null);
             Assert.That(decoded.World.Sectors[0].Special, Is.EqualTo(-1));
             Assert.That(decoded.World.Sectors[1].MoverSilent, Is.True, "v8 fields still read");
+        }
+
+        [Test]
+        public void Decode_v10_payload_reads_no_invisibility()
+        {
+            SaveGame save = BuildGoldenSave();
+            byte[] current = SaveGameCodec.Encode(save);
+            int payloadOffset = FindPayloadOffset(current, save.WadIdentity, save.MapName);
+            int length = BitConverter.ToInt32(current, payloadOffset - 8) - V11TailBytes;
+            var v10 = new byte[current.Length - V11TailBytes];
+            Array.Copy(current, v10, v10.Length);
+            BitConverter.GetBytes(10).CopyTo(v10, 4);
+            BitConverter.GetBytes(length).CopyTo(v10, payloadOffset - 8);
+            RecomputeChecksum(v10, save.WadIdentity, save.MapName, payloadOffset, length);
+
+            Assert.That(SaveGameCodec.TryDecode(v10, out var decoded, out string error), Is.True, error);
+            Assert.That(decoded.Version, Is.EqualTo(10));
+            Assert.That(decoded.Player.InvisibilityTics, Is.Zero);
+            Assert.That(decoded.World.Sectors[0].FloorFlat, Is.EqualTo("FLOOR5_2"), "v10 fields still read");
         }
 
         [Test]
@@ -362,7 +384,7 @@ namespace Doom.Game.Tests
             byte[] bytes = SaveGameCodec.Encode(save);
             int payloadOffset = FindPayloadOffset(bytes, save.WadIdentity, save.MapName);
             int payloadLength = BitConverter.ToInt32(bytes, payloadOffset - 8);
-            bytes[payloadOffset + payloadLength - 1] = 9;
+            bytes[payloadOffset + payloadLength - 1 - V11TailBytes] = 9;
             RecomputeChecksum(bytes, save.WadIdentity, save.MapName, payloadOffset, payloadLength);
 
             Assert.That(SaveGameCodec.TryDecode(bytes, out _, out string error), Is.False);
@@ -614,7 +636,7 @@ namespace Doom.Game.Tests
                 sectors, lines, things, projectiles, pickups,
                 out var world, out _), Is.True);
 
-            Assert.That(SaveGame.TryCreate("e1m1", "wad:len=123;hash=abc", player, world,
+            Assert.That(SaveGame.TryCreate("e1m1", "wad:len=123;hash=abc", player.WithInvisibility(777), world,
                 Skill.Easy, out var save, out _), Is.True);
             return save;
         }
@@ -666,15 +688,15 @@ namespace Doom.Game.Tests
         }
 
         /// Pre-v9 shape of a current encoding: the trailing campaign-skill byte
-        /// dropped and the payload length shortened. Callers rewrite the version
+        /// and v11 tics dropped and the payload length shortened. Callers rewrite the version
         /// and recompute the checksum themselves.
         static byte[] WithoutSkillTail(byte[] current, string wadIdentity, string mapName)
         {
             int payloadOffset = FindPayloadOffset(current, wadIdentity, mapName);
             int payloadLength = BitConverter.ToInt32(current, payloadOffset - 8);
-            var stripped = new byte[current.Length - 1];
+            var stripped = new byte[current.Length - 1 - V11TailBytes];
             Array.Copy(current, stripped, stripped.Length);
-            BitConverter.GetBytes(payloadLength - 1).CopyTo(stripped, payloadOffset - 8);
+            BitConverter.GetBytes(payloadLength - 1 - V11TailBytes).CopyTo(stripped, payloadOffset - 8);
             return stripped;
         }
 

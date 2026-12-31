@@ -14,6 +14,15 @@ namespace Doom.Game
         public static float SpreadOffsetDeg(DoomRandom r)
             => (r.Next() - r.Next()) * SpreadUnitDeg;
 
+        /// A_FaceTarget at an MF_SHADOW target: (P_Random()-P_Random())<<21, on
+        /// top of the per-bullet spread. One roll per volley.
+        public static float ShadowHitscanOffsetDeg(DoomRandom r)
+            => (r.Next() - r.Next()) * 2f * SpreadUnitDeg;
+
+        /// P_SpawnMissile at an MF_SHADOW target: (P_Random()-P_Random())<<20.
+        public static float ShadowMissileOffsetDeg(DoomRandom r)
+            => (r.Next() - r.Next()) * SpreadUnitDeg;
+
         /// P_CheckMeleeRange (distances in DOOM units, to target center).
         public static bool InMeleeRange(float dist, float targetRadius)
             => dist < MeleeRangeDoom - 20f + targetRadius;

@@ -25,7 +25,9 @@ namespace Doom.Game
 
                 case 2013: // soulsphere
                 case 2023: // berserk
+                case 2024: // blur sphere
                 case 2025: // radiation suit
+                case 2026: // computer map
                     return PickupSoundKind.Power;
 
                 default:
