@@ -177,6 +177,10 @@ namespace Doom.Graphics
         /// CONS1_* 2026-12-31: the ceiling computer console (user screenshot,
         /// E1M7 sector 209). The four flats are one picture in four turns, so
         /// only CONS1_1 is drawn and the rest are its rotations.
+        /// Liquids 2026-12-31: NUKAGE1-3, FWATER1-4, SLIME01-08, BLOOD1-3.
+        /// The originals are one light net moving sideways plus the same net
+        /// turned 180 degrees moving down; two nets are drawn and every
+        /// frame is built from them (Tools/make_fluid_frames.py).
         /// Names are WAD texture/flat names.
         public static readonly string[] Names =
         {
@@ -328,6 +332,9 @@ namespace Doom.Graphics
             "BIGDOOR3",
             "BIGDOOR4",
             "BIGDOOR6",
+            "BLOOD1",
+            "BLOOD2",
+            "BLOOD3",
             "BRICK10",
             "BRNSMAL1",
             "BRNSMAL2",
@@ -425,6 +432,10 @@ namespace Doom.Graphics
             "FLOOR6_2",
             "FLOOR7_1",
             "FLOOR7_2",
+            "FWATER1",
+            "FWATER2",
+            "FWATER3",
+            "FWATER4",
             "GRASS1",
             "GRAY1",
             "GRAY2",
@@ -468,6 +479,9 @@ namespace Doom.Graphics
             "MIDGRATE",
             "MIDSPACE",
             "MIDSPCSM",
+            "NUKAGE1",
+            "NUKAGE2",
+            "NUKAGE3",
             "NUKE24",
             "NUKEDGE1",
             "NUKESLAD",
@@ -505,6 +519,14 @@ namespace Doom.Graphics
             "SLADRIP3",
             "SLADSKUL",
             "SLADWALL",
+            "SLIME01",
+            "SLIME02",
+            "SLIME03",
+            "SLIME04",
+            "SLIME05",
+            "SLIME06",
+            "SLIME07",
+            "SLIME08",
             "SLIME14",
             "SMGLASS1",
             "SPCDOOR3",

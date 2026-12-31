@@ -70,6 +70,10 @@ namespace Doom.MapBuild.Editor
             "AQF072", "AQF073", "AQF075",
             // The computer console (2026-12-31): one picture in four turns.
             "CONS1_1", "CONS1_5", "CONS1_7", "CONS1_9",
+            // The liquids (2026-12-31): every frame built from two drawn nets.
+            "NUKAGE2", "NUKAGE3", "FWATER1", "FWATER2", "FWATER3", "FWATER4",
+            "SLIME01", "SLIME02", "SLIME03", "SLIME04", "SLIME05", "SLIME06",
+            "SLIME07", "SLIME08", "BLOOD1", "BLOOD2", "BLOOD3",
         };
 
         [MenuItem("Tools/Doom/Dump Upscale Preview")]

@@ -135,6 +135,8 @@ namespace Doom.Graphics
         // v47: the same drawings as 3x pixel art.
         // v48: the CONS1_1/5/7/9 computer console flats (2026-12-31); v47
         // packs hold Super-xBR output under those names.
-        public const int Value = 48;
+        // v49: the liquid flats, 18 frames (2026-12-31); v48 packs hold
+        // Super-xBR output under those names.
+        public const int Value = 49;
     }
 }
