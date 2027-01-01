@@ -44,7 +44,8 @@ namespace Doom.MapBuild
                     ax, ay,
                     halfXMeters / worldScale, halfZMeters / worldScale,
                     MaxShiftDoomUnits,
-                    out double dx, out double dy))
+                    out double dx, out double dy,
+                    MapOverrideForTest != null ? null : WorldStateRegistry.Instance?.Heights))
                 return Vector3.zero;
 
             return new Vector3((float)dx * worldScale, 0f, (float)dy * worldScale);

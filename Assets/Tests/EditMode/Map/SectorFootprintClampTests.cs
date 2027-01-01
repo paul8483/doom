@@ -152,5 +152,31 @@ namespace Doom.Map.Tests
                 Assert.That(ky, Is.InRange(1696.0 - 1e-6, 1760.0 + 1e-6), "corner y");
             }
         }
+
+        /// Slot-0 save, 2027-01-01: three corpses on the E1M7 ledge (sector
+        /// 217, floor 200). Its south strip is 16 units wide between the edge
+        /// (y 1536) and a level inlay, and the clamp used to bounce between
+        /// the two and leave the bodies hanging in the air past the edge.
+        [TestCase(3003.2, 1548.5, 89.0, 25.0, 10.8)]
+        [TestCase(2921.8, 1537.3, 276.0, 25.0, 10.8)]
+        [TestCase(2871.0, 1538.4, 224.0, 25.0, 23.5)]
+        public void E1M7_ledge_corpses_stay_on_the_ledge(
+            double cx, double cy, double angle, double halfX, double halfZ)
+        {
+            if (!File.Exists(WadPath)) Assert.Ignore("freedoom1.wad missing");
+            using var wad = WadFile.Open(WadPath);
+            var map = MapData.Load(wad, "E1M7");
+
+            double rad = angle * Math.PI / 180.0;
+            double ax = Math.Sin(rad), ay = -Math.Cos(rad);
+            SectorFootprintClamp.TryClamp(
+                map, 217, cx, cy, ax, ay, halfX, halfZ, maxShift: 32,
+                out double dx, out double dy);
+
+            Assert.LessOrEqual(Math.Sqrt(dx * dx + dy * dy), 32.0 + 1e-6);
+            double south = cy + dy - halfX * Math.Abs(ay) - halfZ * Math.Abs(ax);
+            Assert.GreaterOrEqual(south, 1536.0 - 1e-3, "nothing hangs past the edge");
+            Assert.AreEqual(0.0, dx, 1e-6, "level floor to either side: no sideways push");
+        }
     }
 }
