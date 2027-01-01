@@ -74,6 +74,10 @@ namespace Doom.MapBuild.Editor
             "NUKAGE2", "NUKAGE3", "FWATER1", "FWATER2", "FWATER3", "FWATER4",
             "SLIME01", "SLIME02", "SLIME03", "SLIME04", "SLIME05", "SLIME06",
             "SLIME07", "SLIME08", "BLOOD1", "BLOOD2", "BLOOD3",
+            // Wave 18 (2027-01-01): the most visible of the remaining flats.
+            "MFLR8_2", "MFLR8_3", "MFLR8_4", "RROCK09", "RROCK10", "RROCK11",
+            "CEIL4_1", "CEIL3_4", "CEIL3_6", "SLIME13", "SLIME16", "FLOOR0_6",
+            "FLOOR0_7", "FLOOR3_3", "FLOOR4_6", "FLOOR5_4", "FLAT5_1", "DEM1_6",
         };
 
         [MenuItem("Tools/Doom/Dump Upscale Preview")]

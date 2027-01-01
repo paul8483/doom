@@ -137,6 +137,7 @@ namespace Doom.Graphics
         // packs hold Super-xBR output under those names.
         // v49: the liquid flats, 18 frames (2026-12-31); v48 packs hold
         // Super-xBR output under those names.
-        public const int Value = 49;
+        // v50: wave 18, 22 rarer flats and grates (2027-01-01).
+        public const int Value = 50;
     }
 }
