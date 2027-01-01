@@ -475,6 +475,47 @@ namespace Doom.Stage3.PlayTests
             }
         }
 
+        /// The sergeant's and baron's corpses from above, as the player sees
+        /// them, from four sides.
+        [UnityTest, Explicit]
+        public IEnumerator Capture_corpses()
+        {
+            LogAssert.ignoreFailingMessages = true;
+            Time.captureDeltaTime = 1f / 60f;
+            MapLoader.MapNameOverride = "E1M5";
+            SceneManager.LoadScene("Stage2_MapPreview", LoadSceneMode.Single);
+            for (int i = 0; i < 90; i++) yield return null;
+            yield return GraphicsApplyWait.Apply(
+                GraphicsModeController.Ensure(), GraphicsMode.Enhanced);
+            var pc = Object.FindFirstObjectByType<PlayerController>();
+            pc.enabled = false;
+            Vector3 ahead = pc.transform.forward;
+            Physics.Raycast(pc.transform.position + ahead * 2.5f, Vector3.down, out var floor);
+            var cam = Camera.main;
+            cam.fieldOfView = 55f;
+            float toCamera = Mathf.Atan2(-ahead.z, -ahead.x) * Mathf.Rad2Deg;
+            foreach (var (sprite, frame, back) in new[] { ("SPOS", 11, 1.3f), ("BOSS", 14, 2.4f) })
+                for (int q = 0; q < 4; q++)
+                {
+                    var go = new GameObject(sprite, typeof(MeshFilter), typeof(MeshRenderer));
+                    go.transform.position = floor.point;
+                    var bb = go.AddComponent<SpriteBillboard>();
+                    bb.SetDoomAngle(toCamera + 90f * q);
+                    var model = ExperimentalMonsterModel.TryAttach(go, sprite, Scale, bb);
+                    Assert.IsNotNull(model);
+                    yield return null;
+                    model.SetEnhancedForTest(true);
+                    model.NotifyFrame(frame);
+                    yield return null;
+                    // The clamp may have slid the body off the thing's point.
+                    Vector3 body = go.transform.Find("Enhanced3DMonster").position;
+                    yield return Shoot(cam, body + Vector3.up * 0.15f,
+                        -ahead * back + Vector3.up * (q % 2 == 0 ? 1.3f : 0.5f), $"corpse-{sprite}-{q}");
+                    Object.Destroy(go);
+                    yield return null;
+                }
+        }
+
         /// One E1M1 barrel from the hit to the last flame, a shot every 2 tics.
         [UnityTest, Explicit]
         public IEnumerator Capture_barrel_explosion()

@@ -79,6 +79,7 @@ namespace Doom.Map.Tests
         [TestCase("BOSSF1")]
         [TestCase("BOSSG1")]
         [TestCase("BOSSH1")]
+        [TestCase("SPOSL0")] // Tools/make_sergeant_corpse.py
         public void Rebuilt_model_is_one_closed_solid(string lump)
         {
             // The TRELLIS mesh was nested shells with torn seams; a rebuild
@@ -88,7 +89,7 @@ namespace Doom.Map.Tests
             var ids = new System.Collections.Generic.List<int>();
             string pickups = Path.Combine(AssetDir, "..");
             string dir = lump.StartsWith("SARG") || lump.StartsWith("TROO")
-                    || lump.StartsWith("BOSS")
+                    || lump.StartsWith("BOSS") || lump.StartsWith("SPOS")
                 ? Path.Combine(pickups, "..", "ExperimentalMonsters", lump.Substring(0, 4))
                 : Path.Combine(pickups, lump);
             foreach (string line in File.ReadLines(Path.Combine(dir, lump + ".obj")))
@@ -117,6 +118,47 @@ namespace Doom.Map.Tests
                 if (n == 1) open++;
             Assert.That(edges.Count, Is.GreaterThan(1000));
             Assert.That(open, Is.Zero, lump + " has open edges");
+        }
+
+        /// The corpse came back with bent knees and hung its boots in the air
+        /// (2027-01-01): every stretch of the body must reach the floor.
+        [Test]
+        public void Sergeant_corpse_lies_on_the_floor_from_head_to_boots()
+        {
+            string obj = Path.Combine(AssetDir, "..", "..", "ExperimentalMonsters",
+                "SPOS", "SPOSL0.obj");
+            var low = new float[10];
+            for (int i = 0; i < low.Length; i++) low[i] = float.MaxValue;
+            float floor = float.MaxValue;
+            foreach (string line in File.ReadLines(obj))
+            {
+                if (!line.StartsWith("v ")) continue;
+                string[] t = line.Split(' ');
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                float y = float.Parse(t[2], inv), z = float.Parse(t[3], inv);
+                int band = Mathf.Clamp((int)((z + 0.47f) / 0.094f), 0, low.Length - 1);
+                low[band] = Mathf.Min(low[band], y);
+                floor = Mathf.Min(floor, y);
+            }
+            for (int i = 0; i < low.Length; i++)
+                Assert.That(low[i] - floor, Is.LessThan(0.04f), "band " + i);
+        }
+
+        /// The sergeant's and baron's death frames were once imported bilinear
+        /// and compressed, which smeared the corpse up close (2027-01-01).
+        [Test]
+        public void Monster_textures_keep_hard_texels()
+        {
+            string root = Path.Combine(AssetDir, "..", "..", "ExperimentalMonsters");
+            string[] metas = Directory.GetFiles(
+                root, "*_albedo.png.meta", SearchOption.AllDirectories);
+            Assert.That(metas.Length, Is.GreaterThan(60));
+            foreach (string meta in metas)
+            {
+                string text = File.ReadAllText(meta);
+                StringAssert.Contains("filterMode: 0", text, meta);
+                StringAssert.DoesNotContain("textureCompression: 1", text, meta);
+            }
         }
 
         [Test]
